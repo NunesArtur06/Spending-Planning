@@ -1,0 +1,19 @@
+﻿# Dependências & Builds Frontend
+node_modules/
+.nuxt/
+.output/
+dist/
+
+# Python & Ambientes Virtuais
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Dados Locais & Variáveis de Ambiente
+.env
+data/
+extratos/
+*.db
+*.sqlite3
