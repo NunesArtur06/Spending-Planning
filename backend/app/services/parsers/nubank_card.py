@@ -1,25 +1,25 @@
-import io
-import pandas as pd
-
 from app.services.parsers.base import (
+    OccurrenceCounter,
     ParsedTransaction,
+    StatementParseError,
     StatementParser,
     clean_description,
-    compute_external_hash,
     decode_bytes,
+    find_column,
     normalize_text,
     parse_date_flex,
     parse_number,
+    read_csv_rows,
 )
+
+# Na fatura, o pagamento da fatura anterior aparece como crédito; é movimentação interna.
+CARD_PAYMENT_MARKERS = ("pagamento recebido", "pagamento de fatura", "pagamento fatura")
 
 
 class NubankCardCsvParser(StatementParser):
     """
-    Parses Nubank Credit Card CSV exports:
-    - Separator ','
-    - Dates YYYY-MM-DD
-    - Columns: date,title,amount
-    - Inverts purchase sign so positive card charges become negative (< 0) expenses
+    Fatura do cartão Nubank: date,title,amount (datas YYYY-MM-DD).
+    Compras vêm positivas no CSV e viram despesas negativas; estornos e pagamentos viram positivos.
     """
 
     def parse(
@@ -31,40 +31,47 @@ class NubankCardCsvParser(StatementParser):
         filename: str,
         custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
-        text = decode_bytes(raw_bytes)
-        df = pd.read_csv(
-            io.StringIO(text),
-            sep=",",
-            dtype=str,
-            keep_default_na=False,
-        )
+        headers, rows = read_csv_rows(decode_bytes(raw_bytes), delimiter=",")
+        if not headers:
+            return []
 
-        col_map = {normalize_text(c): c for c in df.columns}
-        date_col = col_map.get("date") or df.columns[0]
-        title_col = col_map.get("title") or df.columns[1]
-        amount_col = col_map.get("amount") or df.columns[2]
+        date_idx = find_column(headers, "date", "data")
+        title_idx = find_column(headers, "title", "descricao", "estabelecimento")
+        amount_idx = find_column(headers, "amount", "valor")
+        if date_idx is None or title_idx is None or amount_idx is None:
+            raise StatementParseError("não parece uma fatura do cartão Nubank (esperado: date,title,amount).")
 
+        counter = OccurrenceCounter()
         results: list[ParsedTransaction] = []
-        for _, row in df.iterrows():
-            raw_date = str(row[date_col]).strip()
-            raw_title = str(row[title_col]).strip()
+        for line_no, row in enumerate(rows, start=2):
+            if len(row) <= max(date_idx, title_idx, amount_idx):
+                continue
+            raw_date, raw_title = row[date_idx], row[title_idx]
             if not raw_date or not raw_title:
                 continue
+            try:
+                occurred = parse_date_flex(raw_date)
+                amount = round(-parse_number(row[amount_idx], fmt="US"), 2)
+            except StatementParseError as exc:
+                raise StatementParseError(exc.message, row=line_no) from exc
 
-            occurred = parse_date_flex(raw_date)
-            raw_amount = parse_number(str(row[amount_col]), fmt="US")
-            # Invert sign: positive purchases in Nubank Card CSV become < 0 expenses
-            amount = round(-raw_amount, 2)
-            ext_id = compute_external_hash(user_id, account_id, occurred, amount, raw_title)
+            title_norm = normalize_text(raw_title)
+            if any(m in title_norm for m in CARD_PAYMENT_MARKERS):
+                kind = "internal_transfer"
+            elif amount < 0:
+                kind = "expense"
+            else:
+                # Estorno: reduz o gasto, não é renda. Mantemos como despesa positiva.
+                kind = "expense"
 
             results.append(
                 ParsedTransaction(
-                    external_id=ext_id,
+                    external_id=counter.external_id(user_id, account_id, occurred, amount, raw_title),
                     occurred_at=occurred,
                     amount=amount,
                     raw_description=raw_title,
                     clean_description=clean_description(raw_title),
-                    suggested_kind="expense" if amount < 0 else "income",
+                    suggested_kind=kind,
                     source_file=filename,
                 )
             )

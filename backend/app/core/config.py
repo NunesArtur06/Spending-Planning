@@ -15,8 +15,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "KronoFlow API"
-    app_version: str = "1.0.0"
+    app_name: str = "Finance Controller API"
+    app_version: str = "1.1.0"
     app_mode: Literal["local", "cloud"] = "local"
     database_url: str = "sqlite:///../data/finance.db"
     local_extracts_dir: str = "../extratos"
@@ -41,6 +41,12 @@ class Settings(BaseSettings):
         if not p.is_absolute():
             p = (BACKEND_DIR / p).resolve()
         return p
+
+    def validate_for_runtime(self) -> None:
+        """Falha cedo em configurações inseguras do modo nuvem."""
+        if self.app_mode == "cloud":
+            if self.supabase_jwt_secret in {"", "change-me-in-cloud-mode"} or len(self.supabase_jwt_secret) < 32:
+                raise RuntimeError("APP_MODE=cloud exige SUPABASE_JWT_SECRET com pelo menos 32 caracteres.")
 
     @property
     def cors_origin_list(self) -> list[str]:

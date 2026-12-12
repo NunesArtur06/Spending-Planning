@@ -4,173 +4,86 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import CurrentUser, get_current_user
+from app.api.deps import get_owned, get_user
 from app.core.config import Settings, get_settings
-from app.db.seed import ensure_user_seeded
 from app.db.session import get_db
-from app.models.domain import Account, CategorizationRule, Transaction, User
+from app.models.domain import Account, User
 from app.schemas.finance import (
-    CommitItemIn,
     CommitStatementRequest,
     CommitStatementResponse,
     ParsePreviewResponse,
+    ParserPresetOut,
     PreviewItemOut,
     SyncFolderFileResult,
     SyncLocalFolderResponse,
 )
-from app.services.parsers import MappingRequiredError, get_parser
-from app.services.reconciler import ReconcilerService
-from app.services.rule_engine import RuleEngineService, RuleTarget
+from app.services import ingestion
+from app.services.parsers import PARSER_LABELS, StatementParseError, detect_preset
+from app.services.parsers.base import normalize_text
 
 router = APIRouter(prefix="/statements", tags=["statements"])
 
-reconciler = ReconcilerService()
-rule_engine = RuleEngineService()
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+SUPPORTED_SUFFIXES = {".csv", ".ofx", ".qfx", ".txt"}
 
 
-def _parse_and_classify(
-    *,
-    db: Session,
-    user: User,
-    account: Account,
-    raw_bytes: bytes,
-    filename: str,
-    mapping_override: dict | None,
-) -> ParsePreviewResponse:
-    mapping = mapping_override
-    if mapping is None and account.custom_mapping_json:
-        try:
-            mapping = json.loads(account.custom_mapping_json)
-        except json.JSONDecodeError:
-            mapping = None
-
-    parser = get_parser(account.parser_preset, filename=filename)
-    try:
-        parsed = parser.parse(
-            raw_bytes,
-            user_id=user.id,
-            account_id=account.id,
-            filename=filename,
-            custom_mapping=mapping,
-        )
-    except MappingRequiredError as exc:
+def _to_response(result: ingestion.PreviewResult, account_id: str, filename: str) -> ParsePreviewResponse:
+    if result.requires_mapping:
         return ParsePreviewResponse(
             requires_mapping=True,
-            headers=exc.headers,
-            sample_rows=exc.sample_rows,
-            account_id=account.id,
+            headers=result.headers,
+            sample_rows=result.sample_rows,
+            account_id=account_id,
             source_file=filename,
+            parser_used=result.parser_used,
         )
-
-    reconciler.apply(parsed, user)
-
-    rules = db.scalars(
-        select(CategorizationRule).where(CategorizationRule.user_id == user.id)
-    ).all()
-    existing_ext_ids = set(
-        db.scalars(
-            select(Transaction.external_id).where(Transaction.user_id == user.id)
-        ).all()
-    )
-
-    items: list[PreviewItemOut] = []
-    seen_in_file: set[str] = set()
-    dup_count = 0
-    internal_count = 0
-    new_count = 0
-
-    for row in parsed:
-        is_dup = row.external_id in existing_ext_ids or row.external_id in seen_in_file
-        seen_in_file.add(row.external_id)
-
-        eval_res = rule_engine.evaluate(
-            rules,
-            RuleTarget(
-                description=row.clean_description,
-                amount=row.amount,
-                account_id=account.id,
-            ),
-            current_kind=row.suggested_kind,
+    items = [
+        PreviewItemOut(
+            external_id=r.parsed.external_id,
+            occurred_at=r.parsed.occurred_at,
+            amount=r.parsed.amount,
+            raw_description=r.parsed.raw_description,
+            clean_description=r.parsed.clean_description,
+            kind=r.kind,  # type: ignore[arg-type]
+            category_id=r.category_id,
+            applied_rule_id=r.applied_rule_id,
+            source_file=r.parsed.source_file,
+            is_duplicate=r.is_duplicate,
         )
-
-        final_kind = eval_res.kind or row.suggested_kind
-        if is_dup:
-            dup_count += 1
-        elif final_kind == "internal_transfer":
-            internal_count += 1
-        else:
-            new_count += 1
-
-        items.append(
-            PreviewItemOut(
-                external_id=row.external_id,
-                occurred_at=row.occurred_at,
-                amount=row.amount,
-                raw_description=row.raw_description,
-                clean_description=row.clean_description,
-                kind=final_kind,  # type: ignore[arg-type]
-                category_id=eval_res.category_id,
-                applied_rule_id=eval_res.applied_rule_id,
-                source_file=row.source_file,
-                is_duplicate=is_dup,
-            )
-        )
-
+        for r in result.rows
+    ]
     return ParsePreviewResponse(
-        requires_mapping=False,
-        account_id=account.id,
+        account_id=account_id,
         source_file=filename,
+        parser_used=result.parser_used,
         total_parsed=len(items),
-        new_count=new_count,
-        internal_transfer_count=internal_count,
-        duplicate_count=dup_count,
+        new_count=sum(1 for i in items if not i.is_duplicate and i.kind != "internal_transfer"),
+        internal_transfer_count=sum(1 for i in items if not i.is_duplicate and i.kind == "internal_transfer"),
+        duplicate_count=sum(1 for i in items if i.is_duplicate),
         items=items,
     )
 
 
-def _persist_items(
-    db: Session,
-    user_id: str,
-    account: Account,
-    items: list[CommitItemIn],
-) -> tuple[int, int]:
-    existing_ext_ids = set(
-        db.scalars(
-            select(Transaction.external_id).where(Transaction.user_id == user_id)
-        ).all()
-    )
-
-    inserted = 0
-    skipped = 0
-    balance_delta = 0.0
-
-    for item in items:
-        if item.external_id in existing_ext_ids:
-            skipped += 1
-            continue
-        existing_ext_ids.add(item.external_id)
-
-        tx = Transaction(
-            user_id=user_id,
-            account_id=account.id,
-            category_id=item.category_id if item.kind == "expense" else None,
-            external_id=item.external_id,
-            occurred_at=item.occurred_at,
-            amount=round(float(item.amount), 2),
-            raw_description=item.raw_description,
-            clean_description=item.clean_description,
-            kind=item.kind,
-            source_file=item.source_file,
-            applied_rule_id=item.applied_rule_id,
+def _commit_inputs(result: ingestion.PreviewResult) -> list[ingestion.CommitInput]:
+    return [
+        ingestion.CommitInput(
+            external_id=r.parsed.external_id,
+            occurred_at=r.parsed.occurred_at,
+            amount=r.parsed.amount,
+            raw_description=r.parsed.raw_description,
+            clean_description=r.parsed.clean_description,
+            kind=r.kind,
+            category_id=r.category_id,
+            applied_rule_id=r.applied_rule_id,
+            source_file=r.parsed.source_file,
         )
-        db.add(tx)
-        inserted += 1
-        balance_delta += float(item.amount)
+        for r in result.rows
+    ]
 
-    account.current_balance = round(float(account.current_balance) + balance_delta, 2)
-    db.commit()
-    db.refresh(account)
-    return inserted, skipped
+
+@router.get("/parsers", response_model=list[ParserPresetOut])
+def list_parsers() -> list[ParserPresetOut]:
+    return [ParserPresetOut(key=k, label=v) for k, v in PARSER_LABELS.items()]
 
 
 @router.post("/parse-preview", response_model=ParsePreviewResponse)
@@ -178,149 +91,128 @@ async def parse_preview(
     account_id: str = Form(...),
     custom_mapping: str | None = Form(default=None),
     file: UploadFile = File(...),
-    current_user: CurrentUser = Depends(get_current_user),
+    user: User = Depends(get_user),
     db: Session = Depends(get_db),
 ) -> ParsePreviewResponse:
-    user = ensure_user_seeded(db, current_user.id, current_user.email)
-    account = db.scalar(
-        select(Account).where(Account.id == account_id, Account.user_id == user.id)
-    )
-    if account is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-
+    account = get_owned(db, Account, account_id, user.id, "Conta")
     mapping_dict: dict | None = None
     if custom_mapping:
         try:
             mapping_dict = json.loads(custom_mapping)
         except json.JSONDecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid JSON in custom_mapping.",
-            ) from exc
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="custom_mapping não é um JSON válido.") from exc
 
-    raw_bytes = await file.read()
-    return _parse_and_classify(
-        db=db,
-        user=user,
-        account=account,
-        raw_bytes=raw_bytes,
-        filename=file.filename or "statement.csv",
-        mapping_override=mapping_dict,
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Arquivo maior que 15 MB.")
+    if not raw_bytes.strip():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Arquivo vazio.")
+
+    filename = file.filename or "extrato.csv"
+    result = ingestion.preview(
+        db, user=user, account=account, raw_bytes=raw_bytes, filename=filename, mapping_override=mapping_dict
     )
+    # Mapeamento informado e aceito: guardamos na conta para os próximos uploads.
+    if mapping_dict and not result.requires_mapping and account.parser_preset == "dynamic_csv":
+        account.custom_mapping_json = json.dumps(mapping_dict, ensure_ascii=False)
+        db.commit()
+    return _to_response(result, account.id, filename)
 
 
 @router.post("/commit", response_model=CommitStatementResponse)
 def commit_statement(
-    payload: CommitStatementRequest,
-    current_user: CurrentUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    payload: CommitStatementRequest, user: User = Depends(get_user), db: Session = Depends(get_db)
 ) -> CommitStatementResponse:
-    ensure_user_seeded(db, current_user.id, current_user.email)
-    account = db.scalar(
-        select(Account).where(
-            Account.id == payload.account_id, Account.user_id == current_user.id
-        )
-    )
-    if account is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-
-    inserted, skipped = _persist_items(db, current_user.id, account, payload.items)
+    account = get_owned(db, Account, payload.account_id, user.id, "Conta")
+    items = [ingestion.CommitInput(**i.model_dump()) for i in payload.items]
+    res = ingestion.commit(db, user_id=user.id, account=account, items=items)
     return CommitStatementResponse(
-        inserted_count=inserted,
-        skipped_duplicates=skipped,
+        inserted_count=len(res.inserted),
+        skipped_duplicates=res.skipped,
+        paired_transfers=res.paired_transfers,
+        checklist_matches=res.checklist_matches,
         account_balance=account.current_balance,
     )
 
 
+def _match_account(filename: str, raw_bytes: bytes, accounts: list[Account]) -> Account | None:
+    """
+    Escolhe a conta de destino de um arquivo da pasta monitorada:
+    1) nome/instituição da conta aparece no nome do arquivo (o mais específico vence);
+    2) senão, a única conta cujo preset bate com o formato detectado.
+    """
+    fname = normalize_text(filename)
+    by_name = [
+        a for a in accounts if normalize_text(a.name) in fname or normalize_text(a.institution) in fname
+    ]
+    if by_name:
+        return max(by_name, key=lambda a: len(a.name))
+    detected = detect_preset(raw_bytes, filename)
+    if detected:
+        same_preset = [a for a in accounts if a.parser_preset == detected]
+        if len(same_preset) == 1:
+            return same_preset[0]
+    return None
+
+
 @router.post("/sync-local-folder", response_model=SyncLocalFolderResponse)
 def sync_local_folder(
-    current_user: CurrentUser = Depends(get_current_user),
+    user: User = Depends(get_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> SyncLocalFolderResponse:
     if settings.app_mode != "local":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Local folder sync is only available in APP_MODE=local.",
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sincronização de pasta só existe em APP_MODE=local.")
 
-    user = ensure_user_seeded(db, current_user.id, current_user.email)
     folder = settings.resolved_extracts_dir
-    if not folder.exists():
-        folder.mkdir(parents=True, exist_ok=True)
-        return SyncLocalFolderResponse(
-            scanned_dir=str(folder),
-            files_processed=0,
-            total_inserted=0,
-            total_duplicates=0,
-        )
+    folder.mkdir(parents=True, exist_ok=True)
+    accounts = list(db.scalars(select(Account).where(Account.user_id == user.id)).all())
 
-    accounts = db.scalars(select(Account).where(Account.user_id == user.id)).all()
-    if not accounts:
-        return SyncLocalFolderResponse(
-            scanned_dir=str(folder),
-            files_processed=0,
-            total_inserted=0,
-            total_duplicates=0,
-        )
-
-    default_acc = accounts[0]
     details: list[SyncFolderFileResult] = []
-    total_inserted = 0
-    total_duplicates = 0
-
-    for path in sorted(folder.iterdir()):
-        if not path.is_file() or path.suffix.lower() not in {".csv", ".ofx", ".qfx"}:
-            continue
-
-        fname_lower = path.name.lower()
-        target_acc = default_acc
-        for acc in accounts:
-            if acc.institution.lower() in fname_lower or acc.name.lower() in fname_lower:
-                target_acc = acc
-                break
-
-        preview = _parse_and_classify(
-            db=db,
-            user=user,
-            account=target_acc,
-            raw_bytes=path.read_bytes(),
-            filename=path.name,
-            mapping_override=None,
-        )
-        if preview.requires_mapping:
-            continue
-
-        commit_items = [
-            CommitItemIn(
-                external_id=it.external_id,
-                occurred_at=it.occurred_at,
-                amount=it.amount,
-                raw_description=it.raw_description,
-                clean_description=it.clean_description,
-                kind=it.kind,
-                category_id=it.category_id,
-                applied_rule_id=it.applied_rule_id,
-                source_file=it.source_file,
+    for path in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_SUFFIXES):
+        raw = path.read_bytes()
+        account = _match_account(path.name, raw, accounts)
+        if account is None:
+            details.append(
+                SyncFolderFileResult(
+                    filename=path.name,
+                    status="skipped",
+                    message="Não consegui identificar a conta. Coloque o nome da conta ou do banco no nome do arquivo.",
+                )
             )
-            for it in preview.items
-        ]
-        inserted, skipped = _persist_items(db, user.id, target_acc, commit_items)
-        total_inserted += inserted
-        total_duplicates += skipped
+            continue
+        try:
+            result = ingestion.preview(db, user=user, account=account, raw_bytes=raw, filename=path.name)
+            if result.requires_mapping:
+                details.append(
+                    SyncFolderFileResult(
+                        filename=path.name,
+                        status="skipped",
+                        account_id=account.id,
+                        message="CSV sem mapeamento de colunas. Importe uma vez pela tela de importação.",
+                    )
+                )
+                continue
+            res = ingestion.commit(db, user_id=user.id, account=account, items=_commit_inputs(result))
+        except StatementParseError as exc:
+            db.rollback()
+            details.append(SyncFolderFileResult(filename=path.name, status="error", account_id=account.id, message=exc.message))
+            continue
         details.append(
             SyncFolderFileResult(
                 filename=path.name,
-                account_id=target_acc.id,
-                inserted_count=inserted,
-                skipped_duplicates=skipped,
+                status="imported",
+                account_id=account.id,
+                inserted_count=len(res.inserted),
+                skipped_duplicates=res.skipped,
             )
         )
 
+    imported = [d for d in details if d.status == "imported"]
     return SyncLocalFolderResponse(
         scanned_dir=str(folder),
-        files_processed=len(details),
-        total_inserted=total_inserted,
-        total_duplicates=total_duplicates,
+        files_processed=len(imported),
+        total_inserted=sum(d.inserted_count for d in imported),
+        total_duplicates=sum(d.skipped_duplicates for d in imported),
         details=details,
     )

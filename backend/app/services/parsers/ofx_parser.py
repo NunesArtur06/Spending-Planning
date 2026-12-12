@@ -1,17 +1,37 @@
 import io
+import re
+
 from ofxparse import OfxParser
 
 from app.services.parsers.base import (
+    OccurrenceCounter,
     ParsedTransaction,
+    StatementParseError,
     StatementParser,
     clean_description,
-    compute_external_hash,
-    decode_bytes,
+    kind_from_amount,
 )
 
 
+def _normalize_ofx_bytes(raw: bytes) -> bytes:
+    """
+    Bancos brasileiros geram OFX com BOM, espaços antes do cabeçalho, linhas em branco
+    ou cabeçalho em linha única. O ofxparse é estrito com isso, então limpamos antes.
+    """
+    data = raw.lstrip(b"\xef\xbb\xbf").lstrip()
+    head_end = data.find(b"<")
+    if head_end <= 0:
+        return data
+    header, body = data[:head_end], data[head_end:]
+    pairs = re.findall(rb"([A-Z]+):([^\s]+)", header)
+    if not pairs:
+        return body
+    clean_header = b"\r\n".join(k + b":" + v for k, v in pairs)
+    return clean_header + b"\r\n\r\n" + body
+
+
 class UniversalOfxParser(StatementParser):
-    """Parses OFX/QFX bank statements via ofxparse (FITID, DTPOSTED, TRNAMT, MEMO)."""
+    """OFX/QFX via ofxparse (FITID, DTPOSTED, TRNAMT, MEMO). FITID vira external_id nativo."""
 
     def parse(
         self,
@@ -22,12 +42,18 @@ class UniversalOfxParser(StatementParser):
         filename: str,
         custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
-        text = decode_bytes(raw_bytes)
-        ofx = OfxParser.parse(io.BytesIO(text.encode("utf-8")))
+        try:
+            ofx = OfxParser.parse(io.BytesIO(_normalize_ofx_bytes(raw_bytes)))
+        except Exception as exc:  # ofxparse levanta tipos variados
+            raise StatementParseError(f"arquivo OFX inválido ou corrompido ({type(exc).__name__}).") from exc
 
+        accounts = list(getattr(ofx, "accounts", None) or [])
+        if not accounts and getattr(ofx, "account", None):
+            accounts = [ofx.account]
+
+        counter = OccurrenceCounter()
         results: list[ParsedTransaction] = []
-        accounts = ofx.accounts if hasattr(ofx, "accounts") and ofx.accounts else ([ofx.account] if getattr(ofx, "account", None) else [])
-
+        seen_fitids: set[str] = set()
         for acc in accounts:
             statement = getattr(acc, "statement", None)
             if statement is None:
@@ -35,9 +61,18 @@ class UniversalOfxParser(StatementParser):
             for tx in getattr(statement, "transactions", []):
                 dt = tx.date.date() if hasattr(tx.date, "date") else tx.date
                 amount = round(float(tx.amount), 2)
-                raw_desc = str(getattr(tx, "memo", "") or getattr(tx, "payee", "") or "Movimento OFX").strip()
+                memo = str(getattr(tx, "memo", "") or "").strip()
+                payee = str(getattr(tx, "payee", "") or "").strip()
+                raw_desc = memo or payee or "Movimento OFX"
+                if payee and memo and payee.lower() not in memo.lower():
+                    raw_desc = f"{payee} — {memo}"
                 fitid = str(getattr(tx, "id", "") or "").strip()
-                ext_id = fitid or compute_external_hash(user_id, account_id, dt, amount, raw_desc)
+                # Alguns bancos repetem FITID dentro do mesmo arquivo; nesse caso caímos no hash.
+                if fitid and fitid not in seen_fitids:
+                    seen_fitids.add(fitid)
+                    ext_id = f"ofx:{account_id[:8]}:{fitid}"
+                else:
+                    ext_id = counter.external_id(user_id, account_id, dt, amount, raw_desc)
 
                 results.append(
                     ParsedTransaction(
@@ -46,7 +81,7 @@ class UniversalOfxParser(StatementParser):
                         amount=amount,
                         raw_description=raw_desc,
                         clean_description=clean_description(raw_desc),
-                        suggested_kind="income" if amount > 0 else "expense",
+                        suggested_kind=kind_from_amount(amount),
                         source_file=filename,
                     )
                 )

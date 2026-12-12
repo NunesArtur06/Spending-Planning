@@ -1,46 +1,32 @@
-import csv
-import io
-
 from app.services.parsers.base import (
     MappingRequiredError,
+    OccurrenceCounter,
     ParsedTransaction,
+    StatementParseError,
     StatementParser,
     clean_description,
-    compute_external_hash,
     decode_bytes,
+    kind_from_amount,
     parse_date_flex,
     parse_number,
+    read_csv_rows,
 )
 
 
 class DynamicCustomCsvParser(StatementParser):
     """
-    Generic CSV parser guided by custom_mapping JSON:
+    CSV genérico guiado por custom_mapping:
     {
       "delimiter": ";",
       "date_col": "Data_Mov",
       "description_col": "Hist_Lancamento",
-      "amount_col": "Vlr_Doc",
-      "number_format": "BR" | "US"
+      "amount_col": "Vlr_Doc",            # ou "debit_col" + "credit_col"
+      "number_format": "BR" | "US",
+      "invert_sign": false,               # true para faturas que listam compras como positivas
+      "skip_rows": 0                      # linhas de cabeçalho extra antes do cabeçalho real
     }
-    Raises MappingRequiredError with headers and first 5 rows when mapping is missing.
+    Sem mapeamento válido, levanta MappingRequiredError com cabeçalho e 5 linhas de amostra.
     """
-
-    def _sniff_rows(self, text: str, delimiter: str | None = None) -> tuple[str, list[str], list[list[str]]]:
-        lines = [ln for ln in text.splitlines() if ln.strip()]
-        if not lines:
-            return ",", [], []
-
-        sep = delimiter
-        if not sep:
-            first = lines[0]
-            sep = ";" if first.count(";") >= first.count(",") else ","
-
-        reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=sep)
-        all_rows = [[cell.strip() for cell in row] for row in reader if any(c.strip() for c in row)]
-        if not all_rows:
-            return sep, [], []
-        return sep, all_rows[0], all_rows[1:]
 
     def parse(
         self,
@@ -53,47 +39,62 @@ class DynamicCustomCsvParser(StatementParser):
     ) -> list[ParsedTransaction]:
         text = decode_bytes(raw_bytes)
         mapping = custom_mapping or {}
-        req_keys = ("date_col", "description_col", "amount_col")
+        skip = int(mapping.get("skip_rows") or 0)
+        if skip:
+            text = "\n".join(text.splitlines()[skip:])
+        headers, body = read_csv_rows(text, mapping.get("delimiter"))
 
-        if not all(mapping.get(k) for k in req_keys):
-            _, headers, body = self._sniff_rows(text, mapping.get("delimiter"))
+        has_amount = bool(mapping.get("amount_col")) or bool(mapping.get("debit_col") or mapping.get("credit_col"))
+        if not (mapping.get("date_col") and mapping.get("description_col") and has_amount):
             raise MappingRequiredError(headers=headers, sample_rows=body[:5])
-
-        sep, headers, body = self._sniff_rows(text, mapping.get("delimiter"))
         if not headers:
             return []
 
-        try:
-            d_idx = headers.index(mapping["date_col"])
-            desc_idx = headers.index(mapping["description_col"])
-            amt_idx = headers.index(mapping["amount_col"])
-        except ValueError as exc:
-            raise MappingRequiredError(headers=headers, sample_rows=body[:5]) from exc
+        def idx(col: str | None) -> int | None:
+            if not col:
+                return None
+            if col not in headers:
+                raise MappingRequiredError(headers=headers, sample_rows=body[:5])
+            return headers.index(col)
 
+        d_idx = idx(mapping["date_col"])
+        desc_idx = idx(mapping["description_col"])
+        amt_idx = idx(mapping.get("amount_col"))
+        debit_idx = idx(mapping.get("debit_col"))
+        credit_idx = idx(mapping.get("credit_col"))
         num_fmt = str(mapping.get("number_format") or "BR").upper()
-        results: list[ParsedTransaction] = []
+        invert = bool(mapping.get("invert_sign"))
+        used = [i for i in (d_idx, desc_idx, amt_idx, debit_idx, credit_idx) if i is not None]
 
-        for row in body:
-            if len(row) <= max(d_idx, desc_idx, amt_idx):
+        counter = OccurrenceCounter()
+        results: list[ParsedTransaction] = []
+        for line_no, row in enumerate(body, start=2 + skip):
+            if len(row) <= max(used):
                 continue
-            raw_date = row[d_idx].strip()
-            raw_desc = row[desc_idx].strip()
-            raw_amt = row[amt_idx].strip()
+            raw_date, raw_desc = row[d_idx], row[desc_idx]
             if not raw_date or not raw_desc:
                 continue
-
-            occurred = parse_date_flex(raw_date)
-            amount = parse_number(raw_amt, fmt=num_fmt)
-            ext_id = compute_external_hash(user_id, account_id, occurred, amount, raw_desc)
+            try:
+                occurred = parse_date_flex(raw_date)
+                if amt_idx is not None:
+                    amount = parse_number(row[amt_idx], fmt=num_fmt)
+                else:
+                    debit = parse_number(row[debit_idx], fmt=num_fmt) if debit_idx is not None else 0.0
+                    credit = parse_number(row[credit_idx], fmt=num_fmt) if credit_idx is not None else 0.0
+                    amount = round(abs(credit) - abs(debit), 2)
+            except StatementParseError as exc:
+                raise StatementParseError(exc.message, row=line_no) from exc
+            if invert:
+                amount = -amount
 
             results.append(
                 ParsedTransaction(
-                    external_id=ext_id,
+                    external_id=counter.external_id(user_id, account_id, occurred, amount, raw_desc),
                     occurred_at=occurred,
                     amount=amount,
                     raw_description=raw_desc,
                     clean_description=clean_description(raw_desc),
-                    suggested_kind="income" if amount > 0 else "expense",
+                    suggested_kind=kind_from_amount(amount),
                     source_file=filename,
                 )
             )

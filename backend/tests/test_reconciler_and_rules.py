@@ -119,3 +119,70 @@ def test_rule_engine_evaluates_by_priority_and_operators():
         current_kind="internal_transfer",
     )
     assert res_int.matched is False
+
+
+# --- Casos adicionais (endurecimento) ---
+from sqlalchemy import select  # noqa: E402
+
+from app.core.auth import LOCAL_USER_ID  # noqa: E402
+from app.models.domain import Account, Transaction  # noqa: E402
+
+
+def _rule(**kw):
+    base = dict(id="r", user_id="u1", priority=1, target_category_id="c", target_kind="expense", is_active=True)
+    base.update(kw)
+    return CategorizationRule(**base)
+
+
+def test_rule_text_matching_ignores_accents_and_case():
+    engine = RuleEngineService()
+    rule = _rule(match_field="description", match_operator="contains", match_value="padaria sao joao")
+    assert engine.matches(rule, RuleTarget(description="PADARIA SÃO JOÃO LTDA", amount=-5, account_id="a"))
+
+
+def test_rule_amount_gt_lt_use_absolute_value():
+    engine = RuleEngineService()
+    gt = _rule(match_field="amount", match_operator="gt", match_value="1.000,00")
+    lt = _rule(match_field="amount", match_operator="lt", match_value="10")
+    assert engine.matches(gt, RuleTarget(description="x", amount=-1500.0, account_id="a"))
+    assert not engine.matches(gt, RuleTarget(description="x", amount=-999.0, account_id="a"))
+    assert engine.matches(lt, RuleTarget(description="x", amount=-9.99, account_id="a"))
+
+
+def test_inactive_rules_are_skipped():
+    engine = RuleEngineService()
+    rule = _rule(match_field="description", match_operator="contains", match_value="uber", is_active=False)
+    res = engine.evaluate([rule], RuleTarget(description="Uber", amount=-10, account_id="a"))
+    assert res.matched is False
+
+
+def test_user_name_only_counts_in_transfer_context():
+    user = User(id="u1", email="e", full_name="Artur Silva", cpf_partial=None)
+    rec = ReconcilerService()
+
+    def p(desc):
+        return ParsedTransaction("x", date(2026, 12, 1), -10.0, desc, desc, "expense", "f")
+
+    assert rec.is_internal_transfer(p("PIX ENVIADO ARTUR SILVA"), user)
+    assert not rec.is_internal_transfer(p("LIVRARIA ARTUR SILVA ME"), user)
+
+
+def test_cross_account_pairing_links_both_sides(db_session):
+    db = db_session
+    a = Account(user_id=LOCAL_USER_ID, name="BRB", institution="BRB", role="income_hub")
+    b = Account(user_id=LOCAL_USER_ID, name="BB", institution="BB", role="daily_spending")
+    db.add_all([a, b])
+    db.flush()
+    out = Transaction(user_id=LOCAL_USER_ID, account_id=a.id, external_id="o", occurred_at=date(2026, 12, 2),
+                      amount=-470.0, raw_description="PIX ENVIADO", clean_description="PIX ENVIADO", kind="expense")
+    inc = Transaction(user_id=LOCAL_USER_ID, account_id=b.id, external_id="i", occurred_at=date(2026, 12, 3),
+                      amount=470.0, raw_description="PIX RECEBIDO", clean_description="PIX RECEBIDO", kind="income")
+    unrelated = Transaction(user_id=LOCAL_USER_ID, account_id=b.id, external_id="u", occurred_at=date(2026, 12, 3),
+                            amount=470.0, raw_description="VENDA", clean_description="VENDA", kind="income")
+    db.add_all([out, inc, unrelated])
+    db.flush()
+    paired = ReconcilerService().pair_cross_account(db, LOCAL_USER_ID, [out])
+    assert paired == 1
+    assert out.kind == inc.kind == "internal_transfer"
+    assert out.linked_transaction_id == inc.id and inc.linked_transaction_id == out.id
+    assert db.scalar(select(Transaction).where(Transaction.external_id == "u")).kind == "income"

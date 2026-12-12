@@ -6,6 +6,7 @@ from app.api.v1 import (
     categories,
     dashboard,
     export,
+    goals,
     profile,
     rules,
     statements,
@@ -19,6 +20,7 @@ api_router.include_router(categories.router)
 api_router.include_router(statements.router)
 api_router.include_router(transactions.router)
 api_router.include_router(rules.router)
+api_router.include_router(goals.router)
 api_router.include_router(allocations.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(export.router)

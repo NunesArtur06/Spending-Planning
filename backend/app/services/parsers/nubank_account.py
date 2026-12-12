@@ -1,25 +1,23 @@
-import io
-import pandas as pd
-
 from app.services.parsers.base import (
+    OccurrenceCounter,
     ParsedTransaction,
+    StatementParseError,
     StatementParser,
     clean_description,
-    compute_external_hash,
     decode_bytes,
-    normalize_text,
+    find_column,
+    kind_from_amount,
     parse_date_flex,
     parse_number,
+    read_csv_rows,
 )
 
 
 class NubankAccountCsvParser(StatementParser):
     """
-    Parses Nubank Conta (checking) CSV exports:
-    - Separator ','
-    - UUID 'Identificador' column used as native external_id
-    - Decimal values (e.g. -29.99)
-    - Dates DD/MM/YYYY
+    Extrato da conta Nubank: Data,Valor,Identificador,Descrição
+    - A coluna 'Identificador' (UUID) é usada como external_id nativo.
+    - Valores com ponto decimal (-29.99), datas DD/MM/YYYY.
     """
 
     def parse(
@@ -31,31 +29,33 @@ class NubankAccountCsvParser(StatementParser):
         filename: str,
         custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
-        text = decode_bytes(raw_bytes)
-        df = pd.read_csv(
-            io.StringIO(text),
-            sep=",",
-            dtype=str,
-            keep_default_na=False,
-        )
+        headers, rows = read_csv_rows(decode_bytes(raw_bytes), delimiter=",")
+        if not headers:
+            return []
 
-        col_map = {normalize_text(c): c for c in df.columns}
-        date_col = col_map.get("data") or df.columns[0]
-        val_col = col_map.get("valor") or df.columns[1]
-        id_col = col_map.get("identificador")
-        desc_col = col_map.get("descricao") or df.columns[-1]
+        date_idx = find_column(headers, "data")
+        val_idx = find_column(headers, "valor")
+        id_idx = find_column(headers, "identificador")
+        desc_idx = find_column(headers, "descricao")
+        if date_idx is None or val_idx is None or desc_idx is None:
+            raise StatementParseError("não parece um extrato da conta Nubank (esperado: Data,Valor,Identificador,Descrição).")
 
+        counter = OccurrenceCounter()
         results: list[ParsedTransaction] = []
-        for _, row in df.iterrows():
-            raw_date = str(row[date_col]).strip()
-            raw_desc = str(row[desc_col]).strip()
+        for line_no, row in enumerate(rows, start=2):
+            if len(row) <= max(date_idx, val_idx, desc_idx):
+                continue
+            raw_date, raw_desc = row[date_idx], row[desc_idx]
             if not raw_date or not raw_desc:
                 continue
+            try:
+                occurred = parse_date_flex(raw_date)
+                amount = parse_number(row[val_idx], fmt="US")
+            except StatementParseError as exc:
+                raise StatementParseError(exc.message, row=line_no) from exc
 
-            occurred = parse_date_flex(raw_date)
-            amount = parse_number(str(row[val_col]), fmt="US")
-            native_id = str(row[id_col]).strip() if id_col else ""
-            ext_id = native_id or compute_external_hash(user_id, account_id, occurred, amount, raw_desc)
+            native_id = row[id_idx] if id_idx is not None and len(row) > id_idx else ""
+            ext_id = native_id or counter.external_id(user_id, account_id, occurred, amount, raw_desc)
 
             results.append(
                 ParsedTransaction(
@@ -64,7 +64,7 @@ class NubankAccountCsvParser(StatementParser):
                     amount=amount,
                     raw_description=raw_desc,
                     clean_description=clean_description(raw_desc),
-                    suggested_kind="income" if amount > 0 else "expense",
+                    suggested_kind=kind_from_amount(amount),
                     source_file=filename,
                 )
             )

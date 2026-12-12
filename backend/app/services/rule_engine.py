@@ -1,7 +1,11 @@
 import re
 from dataclasses import dataclass
 
-from app.models.domain import CategorizationRule
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import CategorizationRule, Transaction
+from app.services.parsers.base import normalize_text
 
 
 @dataclass(frozen=True)
@@ -19,11 +23,23 @@ class RuleEvaluation:
     applied_rule_id: str | None = None
 
 
+def _to_float(value: str) -> float | None:
+    s = value.strip().replace("R$", "").replace(" ", "")
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
 class RuleEngineService:
     """
-    Evaluates user rules ordered by ascending priority:
+    Avalia regras SE -> ENTÃO em ordem crescente de prioridade (a primeira que casa vence).
     - match_field: description | amount | account_id
-    - match_operator: contains | starts_with | regex | equals
+    - match_operator: contains | starts_with | regex | equals | gt | lt
+    Comparações de texto ignoram maiúsculas e acentos ("alimentacao" casa "ALIMENTAÇÃO").
+    Comparações de valor usam o valor absoluto (R$ 50 casa -50,00 e +50,00).
     """
 
     def matches(self, rule: CategorizationRule, target: RuleTarget) -> bool:
@@ -32,30 +48,37 @@ class RuleEngineService:
             return False
 
         if rule.match_field == "amount":
-            try:
-                expected = float(val.replace(",", "."))
-            except ValueError:
+            expected = _to_float(val)
+            if expected is None:
                 return False
             actual = abs(float(target.amount))
-            if rule.match_operator == "equals":
-                return abs(actual - expected) < 0.01 or abs(float(target.amount) - expected) < 0.01
-            if rule.match_operator == "contains":
-                return val in f"{target.amount:.2f}"
+            expected = abs(expected)
+            op = rule.match_operator
+            if op == "equals":
+                return abs(actual - expected) < 0.005
+            if op == "gt":
+                return actual > expected
+            if op == "lt":
+                return actual < expected
             return False
 
-        haystack = target.account_id if rule.match_field == "account_id" else target.description
-        h_lower = haystack.lower()
-        v_lower = val.lower()
+        if rule.match_field == "account_id":
+            return target.account_id == val
 
-        if rule.match_operator == "contains":
-            return v_lower in h_lower
-        if rule.match_operator == "starts_with":
-            return h_lower.startswith(v_lower)
-        if rule.match_operator == "equals":
-            return h_lower == v_lower
-        if rule.match_operator == "regex":
+        haystack = normalize_text(target.description)
+        needle = normalize_text(val)
+        op = rule.match_operator
+        if op == "contains":
+            return needle in haystack
+        if op == "starts_with":
+            return haystack.startswith(needle)
+        if op == "equals":
+            return haystack == needle
+        if op == "regex":
             try:
-                return bool(re.search(val, haystack, flags=re.IGNORECASE))
+                return bool(re.search(val, target.description, flags=re.IGNORECASE)) or bool(
+                    re.search(val, haystack, flags=re.IGNORECASE)
+                )
             except re.error:
                 return False
         return False
@@ -70,14 +93,49 @@ class RuleEngineService:
         if current_kind == "internal_transfer":
             return RuleEvaluation(matched=False)
 
-        ordered = sorted(rules, key=lambda r: r.priority)
-        for rule in ordered:
+        for rule in sorted(rules, key=lambda r: (r.priority, r.id or "")):
+            if getattr(rule, "is_active", True) is False:
+                continue
             if self.matches(rule, target):
                 cat_id = rule.target_category_id if rule.target_kind == "expense" else None
-                return RuleEvaluation(
-                    matched=True,
-                    category_id=cat_id,
-                    kind=rule.target_kind,
-                    applied_rule_id=rule.id,
-                )
+                return RuleEvaluation(matched=True, category_id=cat_id, kind=rule.target_kind, applied_rule_id=rule.id)
         return RuleEvaluation(matched=False)
+
+    def reapply_all(self, db: Session, user_id: str) -> int:
+        """
+        Reavalia todas as regras ativas sobre os lançamentos existentes,
+        respeitando edições manuais e transferências internas. Retorna quantos mudaram.
+        """
+        db.flush()  # a sessão usa autoflush=False; garante que alterações pendentes entram na consulta
+        rules = list(
+            db.scalars(
+                select(CategorizationRule).where(
+                    CategorizationRule.user_id == user_id, CategorizationRule.is_active.is_(True)
+                )
+            ).all()
+        )
+        txs = db.scalars(
+            select(Transaction).where(
+                Transaction.user_id == user_id,
+                Transaction.is_manual.is_(False),
+                Transaction.kind != "internal_transfer",
+            )
+        ).all()
+        changed = 0
+        for tx in txs:
+            res = self.evaluate(
+                rules, RuleTarget(description=tx.clean_description, amount=tx.amount, account_id=tx.account_id)
+            )
+            if not res.matched:
+                if tx.applied_rule_id is not None:
+                    # A regra que categorizou este lançamento foi removida ou desativada.
+                    tx.applied_rule_id = None
+                    tx.category_id = None
+                    tx.kind = "income" if tx.amount > 0 else "expense"
+                    changed += 1
+                continue
+            new = (res.kind, res.category_id, res.applied_rule_id)
+            if (tx.kind, tx.category_id, tx.applied_rule_id) != new:
+                tx.kind, tx.category_id, tx.applied_rule_id = new
+                changed += 1
+        return changed
