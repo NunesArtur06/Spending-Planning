@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141416">
 <title>Gestão financeira pessoal</title>
 <meta name="claude:search" content="Protótipo navegável de um sistema de gestão financeira pessoal: dashboard, contas e carteiras, cartões e faturas, transações com importação e conciliação de extratos, metas, orçamentos, investimentos, contas a pagar, relatórios, documentos e configurações. Funciona no navegador com dados de exemplo, menu lateral verde-petróleo, gráficos interativos e tema claro ou escuro. Parecido com um app de finanças pessoais ou controle de gastos.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -10,15 +11,17 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Libre+Caslon+Text:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
---bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e4eaeb);--mut:light-dark(#596067,#9aa8ab);
---rule:light-dark(#e0e3e5,#22302f);--soft:light-dark(#f3f6f6,#132123);--soft2:light-dark(#e9eeee,#1a2b2d);
---acc:light-dark(#0b5d63,#5fb8b4);--accs:light-dark(#e2eeee,#133437);--onacc:light-dark(#ffffff,#05201f);
---side:light-dark(#0b5d63,#0a282b);--sideink:#eaf4f3;
+--bg:light-dark(#ffffff,#0e0e10);--ink:light-dark(#141416,#ececee);--mut:light-dark(#5c5c63,#a3a3ab);
+--rule:light-dark(#e4e4e7,#26262b);--soft:light-dark(#f4f4f5,#17171a);--soft2:light-dark(#ebebee,#1f1f23);
+/* Versão 1: preto, branco e cinza com um único destaque, o violeta #8733FF (sem verde e sem degradês) */
+--acc:light-dark(#7A2BF0,#A06BFF);--accs:light-dark(#F1E8FF,rgb(135 51 255/.18));--onacc:#ffffff;
+--side:light-dark(#141416,#0a0a0c);--sideink:#f1f1f3;
 --neg:light-dark(#b3261e,#f08b81);--negs:light-dark(#fbe4e1,#3b1714);--warn:light-dark(#985a00,#e6b45e);--warns:light-dark(#fbefd9,#382811);
---info:light-dark(#2f5f9e,#91b8ea);--infos:light-dark(#e4ecf7,#16263a);
---p0:light-dark(#0b5d63,#5fb8b4);--p1:light-dark(#c2703d,#e59a66);--p2:light-dark(#7a5c99,#b49ad1);--p3:light-dark(#2f6fb0,#7fb1e6);
---p4:light-dark(#b3261e,#f08b81);--p5:light-dark(#c4961d,#e3c25e);--p6:light-dark(#4e9a8c,#86cfc0);--p7:light-dark(#8a6d3b,#c9a978);
---p8:light-dark(#a14d6b,#dc8fac);--p9:light-dark(#66727e,#a5b1bc);--p10:light-dark(#6f8f3a,#a9c873);--p11:light-dark(#9b8e7e,#c4b8a9);
+--info:light-dark(#55555c,#b4b4bc);--infos:light-dark(#eeeef1,#202024);
+/* Gráficos: violeta para o principal, cinzas e lilases para o resto */
+--p0:light-dark(#8733FF,#A06BFF);--p1:light-dark(#A3A3AB,#6E6E77);--p2:light-dark(#B99AFF,#C9B2FF);--p3:light-dark(#45454C,#C2C2C9);
+--p4:light-dark(#8E8E96,#8E8E96);--p5:light-dark(#DCCBFF,#5E4A8C);--p6:light-dark(#66666E,#A9A9B1);--p7:light-dark(#5A3FD1,#8D80F0);
+--p8:light-dark(#C4C4CA,#55555C);--p9:light-dark(#2C2C31,#DADADF);--p10:light-dark(#9C84E6,#B6A5F0);--p11:light-dark(#E2E2E6,#3A3A40);
 --f:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--fd:'Libre Caslon Text',Georgia,'Times New Roman',serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -165,7 +168,7 @@ button.li:hover{background:var(--soft2)}
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);box-shadow:0 24px 70px rgb(0 0 0/.35)}
 dialog.modal{border-radius:16px;width:min(580px,calc(100vw - 24px));max-height:calc(100vh - 24px)}
 dialog.modal.wide{width:min(960px,calc(100vw - 24px))}
-dialog::backdrop{background:rgb(8 20 22/.5)}
+dialog::backdrop{background:rgb(10 10 12/.5)}
 dialog form,dialog .dwrap{display:flex;flex-direction:column;max-height:calc(100vh - 24px)}
 dialog.drawer{margin:0 0 0 auto;height:100%;max-height:100%;width:min(600px,100vw)}
 dialog.drawer .dwrap{height:100%;max-height:100%}
@@ -245,6 +248,11 @@ dl.kv dt{color:var(--mut)}dl.kv dd{margin:0}
  .minis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Destaque violeta só onde importa */
+#nav a[aria-current=page]{box-shadow:inset 3px 0 0 #A06BFF}
+.hero .nw{background:var(--side);color:#f3f3f5}
+.hero .nw .up{color:#C9B2FF}
+::selection{background:#8733FF;color:#fff}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
