@@ -532,6 +532,40 @@ button.panel:hover{transform:translateY(-3px)}
 @media(max-width:1280px){.dgrid{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}.dgrid>.dright{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.dgrid,.dgrid>.dright{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.dk3{grid-template-columns:minmax(0,1fr)}}
+/* Ajustes de hierarquia: colunas com a mesma base, textos secundários mais legíveis, menu enxuto */
+.dgrid{align-items:stretch}
+.dgrid>.col{display:flex;flex-direction:column}
+.dgrid>.col>:last-child{flex:1}
+.dgrid .panel>header{margin-bottom:12px}
+.gpl{gap:12px;margin-top:16px}
+.gp{padding:16px}
+.gtot{display:grid;gap:8px;margin-top:12px}
+.gtot .ft{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mut)}.gtot .ft b{color:var(--ink);font-weight:600}
+.fsbar.warn i:first-child{background:var(--warn)}.fsbar.err i:first-child{background:var(--neg)}
+.gp .ft,.ebl .s,.utabs button small,.dgrid td .sub,.dgrid .note{color:var(--mut)}
+.gp .ft{font-size:12.5px}
+.dk .more{width:28px;height:28px;border-radius:50%;background:var(--soft);color:var(--mut);transition:background-color .2s,color .2s}
+.dk:hover .more{background:var(--ink);color:var(--bg)}
+.panel.fs .btn.link{color:var(--mut)}
+.ebl>*{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+#nav .nb{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:inherit;cursor:pointer;opacity:.74;transition:opacity .2s,background-color .2s}
+#nav .nb:hover,#nav .nb:focus-visible,#nav .nb[aria-expanded=true],#nav .nb.on{opacity:1;background:rgb(255 255 255/.13)}
+#nav .nb:focus-visible{outline-color:var(--ondock)}
+#nav .nb.on::after{content:"";position:absolute;right:3px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:#fff}
+#nav .nb span{position:absolute;left:calc(100% + 14px);top:50%;translate:0 -50%;padding:6px 10px;border-radius:10px;background:var(--float);color:var(--ink);box-shadow:var(--pop);font-size:12.5px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .18s}
+#nav .nb:hover span,#nav .nb:focus-visible span{opacity:1}
+#nav .nb[aria-expanded=true] span{opacity:0}
+#nav .nb svg{width:18px;height:18px}
+#nav .nsep{display:block;height:1px;margin:4px 10px;background:rgb(255 255 255/.18)}
+#navmore{position:fixed;z-index:90;min-width:240px;padding:6px;display:grid;gap:2px;background:var(--float);color:var(--ink);border-radius:18px;box-shadow:var(--pop),inset 0 0 0 1px var(--rule);animation:pop .3s var(--ease)}
+#navmore[hidden]{display:none}
+#navmore a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 14px;border-radius:12px;color:var(--ink);text-decoration:none;font-weight:600;font-size:13.5px}
+#navmore a:hover,#navmore a:focus-visible{background:var(--soft)}
+#navmore a[aria-current=page]{background:var(--soft2)}
+#navmore svg{width:18px;height:18px;flex:none;color:var(--mut)}
+@media(max-width:1280px){.dgrid>.dright{display:grid}}
+@media(max-width:900px){.dgrid>.col{display:contents}.dgrid>.col>*{order:var(--o,9)}}
+@media(max-width:900px){#nav .nsep{width:1px;height:auto;margin:8px 4px}#nav .nb.on::after{right:auto;left:50%;top:auto;bottom:3px;margin:0 0 0 -2.5px}#nav .nb span{width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);padding:0;opacity:1}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>

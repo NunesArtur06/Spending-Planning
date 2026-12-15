@@ -371,7 +371,8 @@ function render() {
   const main = $('#main');
   try { main.innerHTML = window[n[3]](); }
   catch (e) { console.error(e); main.innerHTML = `<div class="errbox"><b>Não foi possível carregar ${esc(n[1])}.</b><p>${esc(e.message)}</p><button class="btn" data-act="retry">Tentar novamente</button></div>`; }
-  drawCharts(); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); badgeUpd();
+  drawCharts(); $$('#nav a, #navmore a').forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $('#navmorebtn').classList.toggle('on', !NAV_MAIN.includes(id)); badgeUpd();
 }
 ACT.retry = () => render();
 function badgeUpd() { const n = notifications(); $('#nbadge').textContent = n.length || ''; if (!$('#npanel').hidden) notifPanel(); }
@@ -383,6 +384,18 @@ function notifPanel() {
 ACT.notif = () => { const p = $('#npanel'); p.hidden = !p.hidden; $('#nbtn').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) notifPanel(); };
 ACT.nGo = d => { const x = $('#npanel')._n[+d.i]; $('#npanel').hidden = true; if (x.tab) UI.tx.tab = x.tab; go(x.go); };
 ACT.menu = () => $('#side').classList.toggle('open');
+/* Menu lateral: módulos essenciais à vista; os demais ficam em "Mais" */
+const NAV_MAIN = ['dashboard', 'transacoes', 'orcamentos', 'metas', 'investimentos'];
+const NAV_SHORT = { transacoes: 'Transações', metas: 'Metas' };
+function navMoreClose() { const m = $('#navmore'); if (m && !m.hidden) { m.hidden = true; $('#navmorebtn').setAttribute('aria-expanded', 'false'); } }
+ACT.navMore = (d, btn) => {
+  const m = $('#navmore'); if (!m.hidden) { navMoreClose(); return; }
+  m.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  if (innerWidth > 900) { m.style.left = (r.right + 14) + 'px'; m.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2)) + 'px'; }
+  else { m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; m.style.top = (r.top - h - 12) + 'px'; }
+  m.querySelector('a').focus();
+};
 ACT.profile = () => { UI.cfg.tab = 'perfil'; go('configuracoes'); };
 ACT.help = () => modal({ title: 'Ajuda e suporte', cancel: 'Fechar', wide: true, body: `<div class="g2"><div><h3>Como os números são calculados</h3><ul style="padding-left:18px;margin:0 0 14px">
   <li>Transferências entre contas próprias não são receita nem despesa.</li><li>Compra no cartão de crédito é despesa na data da compra; o pagamento da fatura não a repete.</li><li>Aporte em investimento é movimentação patrimonial, não consumo.</li><li>Metas e carteiras não aumentam o patrimônio.</li><li>Lançamentos previstos e pendentes ficam fora dos saldos até a confirmação.</li><li>Importações não duplicam lançamentos: o identificador do banco e a conciliação evitam cópias.</li></ul>
@@ -426,7 +439,15 @@ ACT.qGo = d => { const r = QR[+d.i]; $('#qres').hidden = true; $('#q').value = '
 /* Inicialização */
 let enterT; function enter() { const m = $('#main'); m.classList.add('enter'); clearTimeout(enterT); enterT = setTimeout(() => m.classList.remove('enter'), 1600); }
 {
-  $('#nav').innerHTML = NAV.map(([id, l, i]) => `<a href="#${id}">${ic(i)}<span>${esc(l)}</span></a>`).join('');
+  $('#nav').innerHTML = NAV.filter(n => NAV_MAIN.includes(n[0])).map(([id, l, i]) => `<a href="#${id}">${ic(i)}<span>${esc(NAV_SHORT[id] || l)}</span></a>`).join('')
+    + `<button type="button" class="nb" data-act="newImp">${ic('up')}<span>Importar extrato</span></button><i class="nsep" aria-hidden="true"></i>`
+    + `<button type="button" class="nb" id="navmorebtn" data-act="navMore" aria-expanded="false" aria-controls="navmore">${ic('more')}<span>Mais</span></button>`;
+  const nm = document.createElement('nav'); nm.id = 'navmore'; nm.hidden = true; nm.setAttribute('aria-label', 'Mais páginas');
+  nm.innerHTML = NAV.filter(n => !NAV_MAIN.includes(n[0])).map(([id, l, i]) => `<a href="#${id}">${ic(i)}${esc(l)}</a>`).join(''); document.body.append(nm);
+  nm.addEventListener('click', e => { if (e.target.closest('a')) navMoreClose(); });
+  document.addEventListener('click', e => { if (!e.target.closest('#navmore') && !e.target.closest('#navmorebtn')) navMoreClose(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#navmore').hidden) { navMoreClose(); $('#navmorebtn').focus(); } });
+  addEventListener('resize', navMoreClose); addEventListener('scroll', navMoreClose, true);
   $('#menuBtn').innerHTML = ic('menu'); $('#qico').innerHTML = ic('search', 18); $('#nico').innerHTML = ic('bell'); $('#hbtn').innerHTML = ic('help');
   try { const t = localStorage.getItem('fin-tema'); if (t) SETTINGS.tema = t; } catch (e) { }
   applyTheme(); profileUpd();
