@@ -218,6 +218,8 @@ const ICONS = {
   help: 'M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19zM9.2 9.2a2.9 2.9 0 0 1 5.6.9c0 1.9-2.8 2.6-2.8 2.6M12 16.8v.1', moon: 'M20.5 14A8.5 8.5 0 1 1 10 3.5a6.6 6.6 0 0 0 10.5 10.5z',
   sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4', menu: 'M3 6h18M3 12h18M3 18h18', x: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', swap: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5', left: 'M15 18l-6-6 6-6', right: 'M9 18l6-6-6-6', copy: 'M8 8h12v12H8zM4 16V4h12',
+  shield: 'M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z', plane: 'M21 4 3 11l7 2.5L12.5 21zM10 13.5 21 4', home: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5',
+  book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5', nfc: 'M8 9a4.5 4.5 0 0 1 0 6M11.5 6.5a8 8 0 0 1 0 11M15 4a11.5 11.5 0 0 1 0 16',
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const NAV = [['dashboard', 'Dashboard', 'dash', 'vDash'], ['contas', 'Contas e carteiras', 'contas', 'vContas'], ['cartoes', 'Cartões', 'cartoes', 'vCartoes'], ['transacoes', 'Transações e extratos', 'tx', 'vTx'], ['metas', 'Metas financeiras', 'metas', 'vMetas'], ['orcamentos', 'Orçamentos', 'orc', 'vOrc'], ['investimentos', 'Investimentos', 'inv', 'vInv'], ['pagar', 'Contas a pagar', 'pagar', 'vPagar'], ['relatorios', 'Relatórios', 'rel', 'vRel'], ['documentos', 'Documentos', 'docs', 'vDocs'], ['configuracoes', 'Configurações', 'cfg', 'vCfg']];

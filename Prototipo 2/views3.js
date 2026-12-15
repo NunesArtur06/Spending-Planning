@@ -69,8 +69,8 @@ function donut(el, { items, fmt = mb, onClick, center = '', label = 'Total' }) {
   el.innerHTML = s; clickable(el, onClick);
 }
 /* Anéis concêntricos: um anel por item, proporcional ao total */
-function rings(el, { items, fmt = mb, onClick }) {
-  const W = el.clientWidth, H = el.clientHeight, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 8, st = Math.max(10, R / (items.length * 1.9)), tot = sum(items, x => x.v) || 1;
+function rings(el, { items, fmt = mb, onClick, total }) {
+  const W = el.clientWidth, H = el.clientHeight, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 8, st = Math.max(10, R / (items.length * 1.9)), tot = total || sum(items, x => x.v) || 1;
   let s = `<svg width="${W}" height="${H}" role="img" aria-label="Distribuição em anéis">`;
   items.forEach((it, i) => { const r = R - st / 2 - i * st * 1.45, C = 2 * Math.PI * r, tip = `${it.label}\n${fmt(it.v)} · ${pct(it.v / tot)}`;
     s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--soft)" stroke-width="${st}"/><circle class="seg" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${it.color}" stroke-width="${st}" stroke-linecap="round" stroke-dasharray="${Math.max(0.1, C * it.v / tot)} ${C}" transform="rotate(-90 ${cx} ${cy})" data-tip="${esc(tip)}" data-i="${i}" tabindex="0" aria-label="${esc(tip)}"/>`; });
@@ -104,7 +104,7 @@ const qa = (act, icon, l, extra = '') => `<button class="qab" data-act="${act}" 
 const dayLabel = d => d === HOJE ? 'Hoje' : d === addD(HOJE, -1) ? 'Ontem' : fd(d);
 
 /* ================= DASHBOARD ================= */
-function vDash() {
+function vDashAntigo() {
   const u = UI.dash, P = period(u.per, u.cf, u.ct), ids = u.contas || contasDisp();
   const R = receitas(P.f, P.to), D = despesas(P.f, P.to), Rp = P.cmp ? receitas(P.pf, P.pt) : null, Dp = P.cmp ? despesas(P.pf, P.pt) : null;
   const res = R - D, resp = P.cmp ? Rp - Dp : null, tx = R ? res / R : NaN, txp = P.cmp && Rp ? resp / Rp : null;
@@ -195,6 +195,89 @@ function vDash() {
   </div>`;
 }
 ACT.goalPick = d => { UI.metas.sel = d.id; go('metas'); };
+
+/* Dashboard em três colunas: cartão, saúde financeira e metas | indicadores, fluxo de caixa e transações | estatística e composição das despesas */
+const GICON = { reserva: 'shield', viagem: 'plane', aquisicao: 'home', educacao: 'book' };
+const DOTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
+const fsbar = (p, cls = '') => `<div class="fsbar ${cls}"><i style="width:calc(${Math.max(0, Math.min(100, p * 100))}% - 3px)"></i><i></i></div>`;
+function catTotals(f, to, mode) { const rows = {}; for (const t of txIn(f, to, mode === 'despesa' ? isDesp : t => t.tipo === 'receita')) rows[t.cat] = (rows[t.cat] || 0) + (mode === 'despesa' ? -tv(t) : tv(t)); return Object.entries(rows).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]); }
+const EB_OPTS = [['semana', 'Semana'], ['mes', 'Mês'], ['trimestre', 'Trimestre'], ['ano', 'Ano']];
+ACT.debper = (d, el) => { UI.dash.eb = el.value; render(); };
+ACT.goTipo = d => { const u = UI.dash, P = period(u.per, u.cf, u.ct); goTx({ tipo: d.t, de: P.f, ate: P.to }); };
+ACT.goCatP = d => { const P = period(d.p || UI.dash.per, UI.dash.cf, UI.dash.ct); goTx({ cat: d.c, de: P.f, ate: P.to }); };
+ACT.nwInfo = () => {
+  const u = UI.dash, P = period(u.per, u.cf, u.ct), nw = netWorthAt(P.to);
+  modal({ title: 'Patrimônio financeiro líquido', cancel: 'Fechar', body: `<dl class="kv"><dt>Saldo em contas</dt><dd>${mb(nw.contas)}</dd><dt>Investimentos a mercado</dt><dd>${mb(nw.inv)}</dd><dt>Faturas e parcelas a pagar</dt><dd>− ${mb(nw.div)}</dd><dt>Total em ${fd(P.to)}</dt><dd>${mb(nw.total)}</dd></dl>
+    <p class="note">Soma o saldo de todas as contas ativas e o valor de mercado das posições, e subtrai faturas em aberto e parcelas futuras de cartões. Metas e carteiras não somam valor: só indicam a finalidade de um dinheiro já contado. Valores em dólar convertidos a ${num(FX.USD)} BRL/USD (${esc(FXINFO.fonte)}, ${fd(FXINFO.data)}).</p>` });
+};
+function vDash() {
+  const u = UI.dash, P = period(u.per, u.cf, u.ct);
+  const R = receitas(P.f, P.to), D = despesas(P.f, P.to), Rp = P.cmp ? receitas(P.pf, P.pt) : null, Dp = P.cmp ? despesas(P.pf, P.pt) : null;
+  const nw = netWorthAt(P.to), nwp = P.cmp ? netWorthAt(P.pt) : null, nwVar = nwp && nwp.total ? (nw.total - nwp.total) / Math.abs(nwp.total) : null;
+  const inv = P.to >= HOJE ? invTotal() : invAt(P.to), invp = P.cmp ? invAt(P.pt) : null;
+  const h = health();
+  const cmpTxt = P.cmp ? `Comparado a ${P.plabel}${P.parcial ? ' (dados parciais: histórico desde 1 jul 2026)' : ''}` : 'Sem período anterior equivalente com dados para comparar';
+  const cf = cashflow(P.f, P.to, P.bucket);
+  CH.set('cf', el => dbars(el, {
+    labels: cf.ks.map(x => bucketLabel(x, P.bucket)), a: cf.ent, b: cf.sai,
+    tips: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); const top = T.filter(t => ACTIVE(t) && t.conta && t.d >= a && t.d <= b && !OWN.includes(t.tipo)).sort((x, y) => Math.abs(tv(y)) - Math.abs(tv(x))).slice(0, 3); return `${bucketLabel(cf.ks[i], P.bucket)}\nEntradas: ${mb(cf.ent[i])}\nSaídas: ${mb(cf.sai[i])}${top.length ? '\n— ' + top.map(t => `${t.desc}: ${money(t.v, t.m)}`).join('\n— ') : ''}\nClique para ver as transações`; },
+    onClick: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); goTx({ de: a, ate: b }); },
+  }));
+  const mode = u.cat, cats = catTotals(P.f, P.to, mode), ctot = sum(cats, x => x[1]);
+  CH.set('catd', el => donut(el, { items: cats.map(([c, v]) => ({ label: catOf(c).nome, v, color: `var(--p${catOf(c).c})` })), label: mode === 'despesa' ? 'Total de despesas' : 'Total de receitas', onClick: i => goTx({ cat: cats[i][0], de: P.f, ate: P.to }) }));
+  const ebk = u.eb || 'mes', EP = period(ebk), ecats = catTotals(EP.f, EP.to, 'despesa'), ED = despesas(EP.f, EP.to), EDp = EP.cmp ? despesas(EP.pf, EP.pt) : null, top = ecats.slice(0, 3);
+  CH.set('ebr', el => rings(el, { items: top.map(([c, v]) => ({ label: catOf(c).nome, v, color: `var(--p${catOf(c).c})` })), total: ED, onClick: i => goTx({ cat: top[i][0], de: EP.f, ate: EP.to }) }));
+  const goals = GOALS.filter(g => !g.arq).map(g => [g, goalInfo(g)]);
+  const recent = T.filter(t => t.d <= HOJE).sort((a, b) => b.d.localeCompare(a.d) || b.id.localeCompare(a.id)).slice(0, 5);
+  const dk = (attrs, icon, pill, v, l) => `<button class="dk" ${attrs}><span class="top"><span class="kico">${ic(icon, 18)}</span><span class="more">${DOTS}</span></span>${pill || '<span class="pill">sem comparação</span>'}<span class="v">${v}</span><span class="l">${l}</span></button>`;
+  return `
+  <div class="ph"><div><h1>Dashboard</h1><p>${esc(P.label)} · ${esc(cmpTxt)}</p></div>${periodCtl(u, 'dper', 'dcust')}</div>
+  <div class="dgrid">
+    <div class="col dleft">
+      <button class="pcard" data-act="nwInfo" aria-label="Patrimônio líquido de ${esc(mb(nw.total))}. Ver composição">
+        <span class="hd"><span class="lg3"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4.5 3.5h15v4.2h-4.6v4.4h-4.4v4.4H6.6v4h-2.1z" fill="currentColor"/></svg></span>${ic('nfc', 24)}</span>
+        <span class="nm">${esc(SETTINGS.nome)}</span>
+        <span class="ft"><span><span class="l">Patrimônio líquido</span><span class="v">${mb(nw.total)}</span></span>
+          <span class="mini"><span>Var.<b>${nwVar == null ? '—' : (nwVar >= 0 ? '+' : '−') + pct(Math.abs(nwVar))}</b></span><span>Ref.<b>${fdm(P.to)}</b></span></span></span>
+      </button>
+      <button class="panel fs" data-act="health" aria-label="Saúde financeira ${esc(h.label)}, ${h.score} de 100. Ver critérios"><header><h2>Saúde financeira</h2><span class="more">${DOTS}</span></header>
+        <span class="note">Qualidade financeira</span>
+        <span class="row sp" style="align-items:baseline"><b class="fsl">${esc(h.label)}</b><span class="fsp">${h.score}<small>/100</small></span></span>
+        ${fsbar(h.score / 100)}</button>
+      <section class="panel"><header><h2>Metas</h2><button class="btn link sm" data-act="newGoal">+ Nova meta</button></header>
+        <span class="note">Total reservado</span><div class="big2">${mb(sum(goals, x => x[1].res))}</div>
+        <div class="gpl">${goals.slice(0, 3).map(([g, i]) => `<button class="gp" data-act="goalPick" data-id="${g.id}"><span class="hd"><span class="kico">${ic(GICON[g.cat] || 'metas', 18)}</span><span class="t">${esc(g.nome)}</span><span class="more">${DOTS}</span></span>${fsbar(i.p, 'sm')}<span class="ft"><span><b>${mb(i.res)}</b> ${pct(i.p, 0)}</span><span>Alvo: <b>${mb(g.alvo)}</b></span></span></button>`).join('')}</div>
+        ${goals.length > 3 ? `<button class="btn link sm" data-act="nav" data-v="metas" style="margin-top:10px">Ver todas as ${goals.length} metas</button>` : ''}
+      </section>
+    </div>
+    <div class="col dmid">
+      <div class="dk3">
+        ${dk('data-act="goTipo" data-t="receita"', 'up', dp(R, Rp), mb(R), 'Receitas do período')}
+        ${dk('data-act="goTipo" data-t="despesa"', 'swap', dp(D, Dp, true), mb(D), 'Despesas do período')}
+        ${dk('data-act="nav" data-v="investimentos"', 'inv', dp(inv, invp), mb(inv), 'Investimentos a mercado')}
+      </div>
+      <section class="panel"><header><h2>Fluxo de caixa</h2><div class="legend" style="margin:0"><span><span class="sw" style="background:var(--p0)"></span>Entradas</span><span><span class="sw" style="background:var(--lite)"></span>Saídas</span></div></header>
+        <span class="note">Saldo final das contas</span><div class="big2" style="margin-bottom:10px">${mb(cf.fim)}</div>
+        ${cf.ks.length ? chart('cf', CH.get('cf'), 250) : empty('Sem movimentações no período')}
+      </section>
+      <section class="panel"><header><h2>Transações recentes</h2><button class="btn link sm" data-act="nav" data-v="transacoes">Ver todas</button></header>
+        <div class="tbl"><table class="stack"><thead><tr><th>Transação</th><th>Data</th><th class="n">Valor</th><th>Conta ou cartão</th><th>Status</th></tr></thead><tbody>
+        ${recent.map(t => `<tr class="click" data-act="txOpen" data-id="${t.id}"><td><b>${esc(t.desc)}</b><span class="sub">${esc(catOf(t.cat).nome)}</span></td><td>${fd(t.d)}</td><td class="n ${t.v > 0 ? 'up' : ''}">${t.v > 0 ? '+' : ''}${money(t.v, t.m)}</td><td class="mut">${esc(srcName(t))}</td><td>${badge(t.st)}</td></tr>`).join('')}</tbody></table></div>
+      </section>
+    </div>
+    <div class="col dright">
+      <section class="panel"><header><h2>Estatística</h2><span class="note">${esc(P.label)}</span></header>
+        <div class="utabs" role="group" aria-label="Tipo">${[['receita', 'Receitas', R], ['despesa', 'Despesas', D]].map(([v, l, x]) => `<button type="button" data-act="dcat" data-v="${v}" aria-pressed="${mode === v}">${l}<small>${mb(x)}</small></button>`).join('')}</div>
+        ${cats.length ? `${chart('catd', CH.get('catd'), 210)}<div class="list gap">${cats.slice(0, 5).map(([c, v]) => `<button class="li cl" data-act="goCatP" data-c="${c}"><span class="pc" style="--c:var(--p${catOf(c).c})">${pct(v / ctot, 0)}</span><span class="t">${esc(catOf(c).nome)}</span><span class="n">${mb(v)}</span></button>`).join('')}</div>` : empty('Nada registrado no período', 'Ajuste o período ou adicione transações.')}
+      </section>
+      <section class="panel"><header><h2>Composição das despesas</h2><select class="psel" data-chg="debper" aria-label="Período da composição das despesas">${EB_OPTS.map(([v, l]) => `<option value="${v}" ${v === ebk ? 'selected' : ''}>${l}</option>`).join('')}</select></header>
+        ${top.length ? `${chart('ebr', CH.get('ebr'), 220)}
+        <span class="note" style="display:block;margin-top:14px">Despesa total · ${esc(EP.label)}</span><div class="row" style="gap:10px"><span class="big2">${mb(ED)}</span>${dp(ED, EDp, true)}</div>
+        <div class="ebl">${top.map(([c, v]) => `<button data-act="goCatP" data-c="${c}" data-p="${ebk}"><span class="sw" style="background:var(--p${catOf(c).c})"></span><span><span class="t">${esc(catOf(c).nome)}</span><span class="s">${mb(v)}</span></span><span class="pc" style="--c:var(--p${catOf(c).c})">${pct(v / ED, 0)}</span></button>`).join('')}</div>` : empty('Sem despesas no período')}
+      </section>
+    </div>
+  </div>`;
+}
 
 /* ================= CONTAS E CARTEIRAS ================= */
 function vContas() {
