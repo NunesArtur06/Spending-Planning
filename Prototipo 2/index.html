@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8733FF">
 <title>Gestão financeira pessoal</title>
 <meta name="claude:search" content="Protótipo navegável de um sistema de gestão financeira pessoal: dashboard, contas e carteiras, cartões e faturas, transações com importação e conciliação de extratos, metas, orçamentos, investimentos, contas a pagar, relatórios, documentos e configurações. Visual em preto e branco com painéis de vidro, dock escuro de ícones, botões em pílula, gráficos interativos e tema claro ou escuro. Parecido com um app de finanças pessoais ou controle de gastos.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -566,6 +567,156 @@ button.panel:hover{transform:translateY(-3px)}
 @media(max-width:1280px){.dgrid>.dright{display:grid}}
 @media(max-width:900px){.dgrid>.col{display:contents}.dgrid>.col>*{order:var(--o,9)}}
 @media(max-width:900px){#nav .nsep{width:1px;height:auto;margin:8px 4px}#nav .nb.on::after{right:auto;left:50%;top:auto;bottom:3px;margin:0 0 0 -2.5px}#nav .nb span{width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);padding:0;opacity:1}}
+/* ===== Acento violeta =====
+   Base continua preto, branco e cinza. O violeta #8733FF marca só o que importa: a ação principal de cada tela,
+   onde a pessoa está (menu, abas, filtros), o progresso (metas, saúde financeira, barras) e a série principal dos gráficos.
+   Paleta análoga (do índigo ao magenta, vizinhos no círculo cromático) para degradês e brilhos; tons claros para fundos;
+   tom mais escuro para texto, garantindo contraste. O complementar (amarelo-esverdeado) fica de fora para não competir. */
+:root{
+--vio:#8733FF;
+--vio-ink:light-dark(#6A1FE0,#B48CFF);          /* texto e ícones sobre fundo neutro */
+--vio-soft:light-dark(#F1E8FF,rgb(135 51 255/.18)); /* fundos suaves */
+--vio-line:light-dark(rgb(135 51 255/.32),rgb(180 140 255/.38));
+--vio-glow:rgb(135 51 255/.38);
+--vio-hi:#B07CFF;   /* lavanda: brilho e realce */
+--vio-deep:#5A17C9; /* índigo-violeta: sombra do degradê */
+--vio-mag:#C24DFF;  /* análogo quente: toque de magenta */
+--vio-grad:linear-gradient(135deg,#A45CFF 0%,#8733FF 48%,#6A1FE0 100%);
+--vio-grad-x:linear-gradient(90deg,#6A1FE0 0%,#8733FF 55%,#B07CFF 100%);
+--hero:var(--vio);  /* série principal dos gráficos */
+--mesh-c:light-dark(rgb(135 51 255/.10),rgb(135 51 255/.14));
+}
+::selection{background:var(--vio);color:#fff}
+:focus-visible{outline-color:var(--vio)}
+input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 1.5px var(--vio),0 0 0 4px var(--vio-soft)}
+input[type=checkbox],input[type=radio]{accent-color:var(--vio)}
+/* Marca */
+.brand .lg{background:var(--vio-grad);color:#fff;box-shadow:0 8px 20px -8px var(--vio-glow),inset 0 1px 0 rgb(255 255 255/.25)}
+/* Menu: item atual em violeta, com brilho */
+#nav a[aria-current=page],#nav .nb.on{background:var(--vio-grad);opacity:1;box-shadow:0 6px 16px -6px var(--vio-glow)}
+#nav a[aria-current=page]::after,#nav .nb.on::after,:root:not([data-theme=dark]) #nav a[aria-current=page]::after{background:var(--vio-hi)}
+#nav .nb[data-act=newImp]:hover{background:rgb(135 51 255/.35)}
+#navmore a[aria-current=page]{background:var(--vio-soft);color:var(--vio-ink)}
+#navmore a[aria-current=page] svg{color:var(--vio-ink)}
+/* Ação principal */
+.btn.pri,.qab[data-pri]{background:var(--vio-grad);color:#fff;box-shadow:0 8px 18px -10px var(--vio-glow),inset 0 1px 0 rgb(255 255 255/.22)}
+.btn.pri:hover,.qab[data-pri]:hover{background:var(--vio-grad);filter:brightness(1.08) saturate(1.05)}
+.btn.pri.danger{background:var(--neg);box-shadow:none;filter:none}
+.btn.link:hover{color:var(--vio-ink);text-decoration-color:var(--vio)}
+/* Onde a pessoa está: abas, filtros e segmentos */
+.tabs button[aria-selected=true]{background:var(--vio-grad);color:#fff;box-shadow:0 6px 14px -8px var(--vio-glow)}
+.seg button[aria-pressed=true]{color:var(--vio-ink)}
+.utabs button[aria-pressed=true]{color:var(--vio-ink);border-bottom-color:var(--vio)}
+.cal .day.today{box-shadow:inset 0 0 0 1.5px var(--vio)}
+.cal .day[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--vio)}
+.ccard[aria-pressed=true]{outline-color:var(--vio)}
+/* Progresso: barras, metas e saúde financeira */
+.bar i:not(.warn):not(.err):not(.mut){background:var(--vio-grad-x)}
+.fsbar:not(.warn):not(.err) i:first-child{background:var(--vio-grad-x);box-shadow:0 4px 12px -6px var(--vio-glow)}
+.panel.fs{background:radial-gradient(120% 140% at 100% 0%,var(--vio-soft),transparent 60%),var(--accs)}
+.panel.fs .fsp{color:var(--vio-ink)}
+/* Cartão de patrimônio: preto com luz violeta */
+.pcard{background:radial-gradient(80% 90% at 105% -10%,rgb(164 92 255/.55),transparent 60%),radial-gradient(70% 80% at -15% 120%,rgb(194 77 255/.22),transparent 60%),#121212}
+.pcard .lg3{background:var(--vio-grad);box-shadow:0 6px 16px -6px var(--vio-glow)}
+.pcard .mini b{color:#E6D6FF}
+/* Indicadores do topo do dashboard */
+.dk .kico{background:var(--vio-soft);color:var(--vio-ink)}
+.dk:hover .more{background:var(--vio-grad);color:#fff}
+.kpis>.kpi:nth-child(1){background:radial-gradient(90% 120% at 100% 0%,rgb(135 51 255/.45),transparent 62%),#121212}
+:root[data-theme=dark] .kpis>.kpi:nth-child(1){background:radial-gradient(90% 120% at 100% 0%,rgb(135 51 255/.35),transparent 62%),#f0f0ee}
+/* Ícones de destaque, avatar e boas-vindas */
+.kico,.qi{color:var(--vio-ink)}
+.qab[data-pri] .qi{color:#fff}
+.av{background:var(--vio-soft);color:var(--vio-ink)}
+.prof:hover .av{box-shadow:inset 0 0 0 3px var(--glass2),0 0 0 2px var(--vio)}
+button.panel:hover .kico{background:var(--vio-grad);color:#fff}
+/* Avisos de sucesso e itens novos */
+.toast::before{background:var(--vio-grad);color:#fff;box-shadow:none}
+.tabs .cnt{background:var(--vio-soft);color:var(--vio-ink)}
+.tabs button[aria-selected=true] .cnt{background:rgb(255 255 255/.22);color:#fff}
+#tip{box-shadow:var(--pop),inset 3px 0 0 var(--vio)}
+.gi.on{box-shadow:inset 0 0 0 1.5px var(--vio);background:linear-gradient(var(--vio-soft),var(--vio-soft)),var(--glass3)}
+main:focus,main:focus-visible{outline:none}
+/* ===== Família do violeta =====
+   O violeta #8733FF é o protagonista. Os degradês variam só entre tons de violeta (um passo para o índigo e um
+   para o púrpura); o azul #3344FF e o magenta #EE33FF aparecem apenas como luz difusa no cartão de patrimônio.
+   O limão #AAFF33, complementar, fica nos pontos mínimos de atenção: marcador do menu, "feito" e hoje. */
+:root{
+--blue:#3344FF;--mag:#EE33FF;--lime:#AAFF33;
+--lime-ink:light-dark(#3C6600,#C6FF7A);--lime-soft:light-dark(rgb(170 255 51/.38),rgb(170 255 51/.15));
+--vio-grad:linear-gradient(135deg,#9852FF 0%,#8733FF 52%,#7424F2 100%);
+--tri-grad:var(--vio-grad);
+--vio-grad-x:linear-gradient(90deg,#7424F2 0%,#8733FF 60%,#A266FF 100%);
+--track:light-dark(#ECE7F4,rgb(255 255 255/.09));
+--mesh-a:light-dark(#e3e1e8,rgb(255 255 255/.05));
+--mesh-c:light-dark(rgb(135 51 255/.08),rgb(135 51 255/.11));
+--lite:light-dark(#CDC8D8,#4A4656);
+--cmp:light-dark(#9A95A8,#8F8A9E); /* série de comparação: cinza frio */
+/* Categorias: tons do violeta, cinzas frios e dois apoios discretos (pervinca e um verde suave),
+   em ordem de contraste para que fatias vizinhas se distingam */
+--p1:light-dark(#8733FF,#A06BFF);--p2:light-dark(#B99AFF,#C9B2FF);--p3:light-dark(#4B3BB8,#8D80F0);
+--p4:light-dark(#DCCBFF,#5E4A8C);--p5:light-dark(#9C97AC,#8B879A);--p6:light-dark(#5F5A6E,#B7B2C4);
+--p7:light-dark(#C27BE6,#D79CF0);--p8:light-dark(#7C8CF2,#9EA9F7);--p9:light-dark(#8FBF5A,#A9D57A);
+--p10:light-dark(#C9C5D3,#5B5767);--p11:light-dark(#E6E2EE,#3F3C48);
+}
+/* Marca e cartão de patrimônio */
+.brand .lg,.pcard .lg3{background:var(--vio-grad)}
+.pcard{background:radial-gradient(80% 90% at 106% -12%,rgb(152 82 255/.5),transparent 60%),radial-gradient(45% 50% at 112% -6%,rgb(238 51 255/.12),transparent 70%),radial-gradient(60% 70% at -12% 120%,rgb(51 68 255/.10),transparent 65%),#121212}
+.pcard .hd>svg{color:var(--lime)}
+.pcard .mini .pos{color:var(--lime)}
+.kpis>.kpi:nth-child(1){background-color:var(--sky);background-image:radial-gradient(90% 120% at 100% 0%,light-dark(rgb(135 51 255/.42),rgb(135 51 255/.22)),transparent 62%)}
+/* Menu: item atual violeta, marcador limão */
+#nav a[aria-current=page]::after,#nav .nb.on::after,:root:not([data-theme=dark]) #nav a[aria-current=page]::after{background:var(--lime);box-shadow:0 0 6px rgb(170 255 51/.6)}
+/* Indicadores do dashboard: todos na mesma família */
+.dk .kico{background:var(--vio-soft);color:var(--vio-ink)}
+.dk:hover .more{background:var(--vio-grad)}
+/* Barras de progresso: violeta sólido com um leve brilho, trilho lilás-acinzentado */
+.bar{background:var(--track)}
+.bar i:not(.warn):not(.err):not(.mut){background:var(--vio-grad-x)}
+.bar.lg,.bar.xl{background:repeating-linear-gradient(-45deg,light-dark(#E4DDF0,rgb(255 255 255/.1)) 0 3px,var(--track) 3px 8px)}
+.fsbar i:last-child{background:var(--track)}
+.fsbar:not(.warn):not(.err) i:first-child{background:var(--vio-grad-x);box-shadow:0 4px 10px -6px var(--vio-glow)}
+.fsbar.warn i:first-child{background:var(--warn)}.fsbar.err i:first-child{background:var(--neg)}
+/* Tags: estados neutros e informativos na família do violeta; ok/atenção/erro mantêm o significado, com tons mais suaves */
+.bd.info{background:var(--vio-soft);color:var(--vio-ink)}
+.bd.mut{background:light-dark(#EEEBF3,rgb(255 255 255/.07));color:var(--mut)}
+.pill{background:light-dark(#EEEBF3,rgb(255 255 255/.09))}
+.chipx{background:light-dark(#F4F1F8,rgb(255 255 255/.06))}
+.tabs .cnt{background:var(--vio-soft);color:var(--vio-ink)}
+/* Gráficos: grade mais leve, rótulos mais legíveis */
+.chart line[stroke-dasharray]{stroke:light-dark(rgb(40 20 80/.10),rgb(255 255 255/.09))}
+/* "Feito" e o dia de hoje */
+.toast::before{background:var(--lime);color:#121212}
+.cal .day.today .dn{display:inline-flex;align-items:center;gap:4px}
+.cal .day.today .dn::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 1.5px light-dark(#3C6600,transparent)}
+.utabs button[aria-pressed=true]{border-bottom-color:var(--vio)}
+.tabs button[aria-selected=true]{background:var(--vio-grad)}
+button.panel:hover .kico{background:var(--vio-grad)}
+/* ===== Verde-limão = positivo =====
+   O complementar do violeta passa a marcar tudo o que é bom: dinheiro entrando, variação para cima,
+   meta concluída, lançamento confirmado, orçamento dentro do limite. Em fundo claro vira oliva escuro
+   (contraste para leitura) sobre um fundo limão suave; em fundo escuro aparece puro. */
+:root{
+--pos:light-dark(#3F6E00,#B6FF4D);--poss:light-dark(rgb(170 255 51/.30),rgb(170 255 51/.14));
+--lime-line:light-dark(#8BD61F,#AAFF33);
+}
+.pill.up,.kpi .d>.up{background:var(--poss);color:var(--pos)}
+.bd.ok{background:var(--poss);color:var(--pos)}
+.bd.ok::before{background:var(--lime-line)}
+/* Tiles sólidos: limão puro no escuro, oliva nos claros */
+.kpis>.kpi:nth-child(1){--pos:light-dark(#B6FF4D,#3F6E00);--poss:light-dark(rgb(170 255 51/.18),rgb(170 255 51/.35))}
+.kpis>.kpi:nth-child(n+2):nth-child(-n+4){--pos:#3F6E00;--poss:rgb(170 255 51/.38)}
+.nwc .up,.hero .nw .up{color:#B6FF4D;background:rgb(170 255 51/.16)}
+/* Receitas: o ícone do indicador entra na cor do positivo */
+.dk3>.dk:nth-child(1) .kico{background:var(--poss);color:var(--pos)}
+/* Saúde financeira boa e metas concluídas */
+.panel.fs .fsl.ok{color:var(--pos)}
+.gp.done .fsbar i:first-child{background:linear-gradient(90deg,#8BD61F,#AAFF33);box-shadow:0 4px 10px -6px rgb(170 255 51/.8)}
+/* Calendário de orçamento: dias dentro do limite */
+.amt.ok{background:var(--lime-line);color:#1d2b00}
+.txc.ok{background:var(--poss);color:var(--pos)}
+.kpis>.kpi:nth-child(-n+4) .kico{color:var(--ink);background:var(--soft2)}
+
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -596,6 +747,10 @@ button.panel:hover{transform:translateY(-3px)}
     <main id="main" tabindex="-1"><div class="skel"><i style="width:40%;height:40px"></i><i></i><i></i><i style="height:220px"></i></div></main>
   </div>
 </div>
+<!-- Degradê da série principal dos gráficos de barras (violeta escuro na base, claro no topo) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="gHeroUp" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#7424F2"/><stop offset="1" stop-color="#A266FF"/></linearGradient>
+</defs></svg>
 <div id="tip" role="tooltip" hidden></div>
 <div id="toasts" aria-live="polite"></div>
 <script src="data.js"></script>

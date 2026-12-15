@@ -9,7 +9,7 @@ function clickable(el, onClick) {
   el.onkeydown = onClick ? e => { const r = e.target.closest('[data-i]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(+r.dataset.i); } } : null;
 }
 /* Barras divergentes: entradas para cima, saídas para baixo */
-function dbars(el, { labels, a, b, names = ['Entradas', 'Saídas'], colors = ['var(--p0)', 'var(--lite)'], fmt = mb, onClick, tips }) {
+function dbars(el, { labels, a, b, names = ['Entradas', 'Saídas'], colors = ['url(#gHeroUp)', 'var(--lite)'], fmt = mb, onClick, tips }) {
   const W = el.clientWidth, H = el.clientHeight, pl = 48, pt = 8, pb = 24, iw = W - pl, ih = H - pt - pb;
   const m = niceMax(Math.max(1, ...a, ...b)), n = labels.length, gw = iw / n, bw = Math.max(3, Math.min(26, gw * 0.56)), y0 = pt + ih / 2, sc = ih / 2 / m;
   let s = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(names.join(' e '))} por período">`;
@@ -149,16 +149,16 @@ function vDash() {
         <span class="hd"><span class="lg3"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4.5 3.5h15v4.2h-4.6v4.4h-4.4v4.4H6.6v4h-2.1z" fill="currentColor"/></svg></span>${ic('nfc', 24)}</span>
         <span class="nm">${esc(SETTINGS.nome)}</span>
         <span class="ft"><span><span class="l">Patrimônio líquido</span><span class="v">${mb(nw.total)}</span></span>
-          <span class="mini"><span>Var.<b>${nwVar == null ? '—' : (nwVar >= 0 ? '+' : '−') + pct(Math.abs(nwVar))}</b></span><span>Ref.<b>${fdm(P.to)}</b></span></span></span>
+          <span class="mini"><span>Var.<b class="${nwVar > 0 ? 'pos' : ''}">${nwVar == null ? '—' : (nwVar >= 0 ? '+' : '−') + pct(Math.abs(nwVar))}</b></span><span>Ref.<b>${fdm(P.to)}</b></span></span></span>
       </button>
       <button class="panel fs" style="--o:3" data-act="health" aria-label="Saúde financeira ${esc(h.label)}, ${h.score} de 100. Ver critérios"><header><h2>Saúde financeira</h2><span class="btn link sm">Ver critérios</span></header>
         <span class="note">Qualidade financeira</span>
-        <span class="row sp" style="align-items:baseline"><b class="fsl">${esc(h.label)}</b><span class="fsp">${h.score}<small>/100</small></span></span>
+        <span class="row sp" style="align-items:baseline"><b class="fsl ${h.score >= 75 ? 'ok' : ''}">${esc(h.label)}</b><span class="fsp">${h.score}<small>/100</small></span></span>
         ${fsbar(h.score / 100)}</button>
       <section class="panel" style="--o:8"><header><h2>Metas</h2><button class="btn link sm" data-act="newGoal">+ Nova meta</button></header>
         <span class="note">Total reservado</span><div class="big2">${mb(gRes)}</div>
         <div class="gtot">${fsbar(gAlvo ? gRes / gAlvo : 0, 'sm')}<span class="ft"><span><b>${pct(gAlvo ? gRes / gAlvo : 0, 0)}</b> do total das metas</span><span>Alvo: <b>${mb(gAlvo)}</b></span></span></div>
-        <div class="gpl">${goals.slice(0, 4).map(([g, i]) => `<button class="gp" data-act="goalPick" data-id="${g.id}"><span class="hd"><span class="kico">${ic(GICON[g.cat] || 'metas', 18)}</span><span class="t">${esc(g.nome)}</span>${['em risco', 'atrasada', 'concluída'].includes(i.st) ? badge(i.st) : ''}</span>${fsbar(i.p, i.st === 'em risco' ? 'sm warn' : i.st === 'atrasada' ? 'sm err' : 'sm')}<span class="ft"><span><b>${mb(i.res)}</b> ${pct(i.p, 0)}</span><span>Alvo: <b>${mb(g.alvo)}</b></span></span></button>`).join('')}</div>
+        <div class="gpl">${goals.slice(0, 4).map(([g, i]) => `<button class="gp ${i.st === 'concluída' ? 'done' : ''}" data-act="goalPick" data-id="${g.id}"><span class="hd"><span class="kico">${ic(GICON[g.cat] || 'metas', 18)}</span><span class="t">${esc(g.nome)}</span>${['em risco', 'atrasada', 'concluída'].includes(i.st) ? badge(i.st) : ''}</span>${fsbar(i.p, i.st === 'em risco' ? 'sm warn' : i.st === 'atrasada' ? 'sm err' : 'sm')}<span class="ft"><span><b>${mb(i.res)}</b> ${pct(i.p, 0)}</span><span>Alvo: <b>${mb(g.alvo)}</b></span></span></button>`).join('')}</div>
         ${goals.length > 4 ? `<button class="btn link sm" data-act="nav" data-v="metas" style="margin-top:10px">Ver todas as ${goals.length} metas</button>` : ''}
       </section>
     </div>
@@ -168,7 +168,7 @@ function vDash() {
         ${dk('data-act="goTipo" data-t="despesa"', 'swap', dp(D, Dp, true), mb(D), 'Despesas do período')}
         ${dk('data-act="nav" data-v="investimentos"', 'inv', dp(inv, invp), mb(inv), 'Investimentos a mercado')}
       </div>
-      <section class="panel" style="--o:4"><header><h2>Fluxo de caixa</h2><div class="legend" style="margin:0"><span><span class="sw" style="background:var(--p0)"></span>Entradas</span><span><span class="sw" style="background:var(--lite)"></span>Saídas</span></div></header>
+      <section class="panel" style="--o:4"><header><h2>Fluxo de caixa</h2><div class="legend" style="margin:0"><span><span class="sw" style="background:var(--vio)"></span>Entradas</span><span><span class="sw" style="background:var(--lite)"></span>Saídas</span></div></header>
         <span class="note">Saldo final das contas</span><div class="big2" style="margin-bottom:10px">${mb(cf.fim)}</div>
         ${cf.ks.length ? chart('cf', CH.get('cf'), 250) : empty('Sem movimentações no período')}
       </section>
@@ -201,7 +201,7 @@ function vContas() {
   const ser = MONTHS.map(m => saldoTotal(end(m)));
   const ent = MONTHS.map(m => sum(txIn(m + '-01', end(m), t => t.conta && !OWN.includes(t.tipo) && t.v > 0), tv)), sai = MONTHS.map(m => -sum(txIn(m + '-01', end(m), t => t.conta && !OWN.includes(t.tipo) && t.v < 0), tv));
   const aloc = sum(ativos, a => conv(alocado(a.id), a.m));
-  CH.set('accev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Saldo consolidado', color: 'var(--p0)', vals: ser }], zero: false }));
+  CH.set('accev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Saldo consolidado', color: 'var(--hero)', vals: ser }], zero: false }));
   const insts = [...new Set(ACCOUNTS.map(a => a.inst))];
   const multi = {}; WALLETS.forEach(w => w.contas.forEach(c => multi[c] = (multi[c] || 0) + 1));
   const byM = {}; ativos.forEach(a => byM[a.m] = (byM[a.m] || 0) + conv(saldo(a.id), a.m));
@@ -270,7 +270,7 @@ function creditDetail(c) {
   if (atual && dDiff(HOJE, atual.venc) <= 20) alerts.push(['', `Fatura atual fecha em ${fd(atual.fech)} e vence em ${fd(atual.venc)}.`]);
   if (c.st !== 'ativo') alerts.unshift(['err', `Cartão ${c.st}: novas compras não podem ser registradas.`]);
   const fo = [...fs].sort((x, y) => x.k.localeCompare(y.k));
-  CH.set('cfat', el => sbars(el, { labels: fo.map(f => fmes(f.k)), stacked: false, series: [{ name: 'Valor da fatura', color: 'var(--p0)', vals: fo.map(f => f.total) }, { name: 'Pago', color: 'var(--lite)', vals: fo.map(f => f.pago) }], onClick: i => ACT.fatSel({ k: fo[i].k }) }));
+  CH.set('cfat', el => sbars(el, { labels: fo.map(f => fmes(f.k)), stacked: false, series: [{ name: 'Valor da fatura', color: 'var(--hero)', vals: fo.map(f => f.total) }, { name: 'Pago', color: 'var(--lite)', vals: fo.map(f => f.pago) }], onClick: i => ACT.fatSel({ k: fo[i].k }) }));
   return `<div class="row sp"><h2 class="h2b">${esc(c.nome)} ••${c.fim}</h2></div>
   <div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
     ${cardInfo(c, qa('cardBuy', 'plus', 'Nova compra', `data-id="${c.id}" ${c.st !== 'ativo' ? 'disabled' : ''}`) + qa('cardPay', 'pagar', 'Pagar fatura', `data-id="${c.id}"`) + qa('cardCfg', 'cfg', 'Limites e alertas', `data-id="${c.id}"`) + qa('cardEdit', 'copy', 'Editar', `data-id="${c.id}"`))}
@@ -282,7 +282,7 @@ function creditDetail(c) {
   <div class="kpis k4"><div class="kpi"><span class="l">Limite total</span><span class="v">${mb(c.lim)}</span></div><div class="kpi"><span class="l">Comprometido</span><span class="v">${mb(u)}</span><span class="d">faturas em aberto e parcelas futuras</span></div>
     <div class="kpi"><span class="l">Disponível</span><span class="v ${disp < c.lim * 0.2 ? 'warnc' : ''}">${mb(disp)}</span></div><div class="kpi"><span class="l">Fatura atual (parcial)</span><span class="v">${atual ? mb(atual.total) : '—'}</span><span class="d">${atual ? `fecha ${fdm(atual.fech)} · vence ${fdm(atual.venc)}` : ''}</span></div></div>
   ${alerts.length ? `<div style="display:grid;gap:8px">${alerts.map(([t, m]) => `<div class="callout ${t}">${esc(m)}</div>`).join('')}</div>` : ''}
-  <section class="panel"><header><h2>Faturas por mês</h2><div class="legend" style="margin:0"><span>${sw(0)}Valor da fatura</span><span><span class="sw" style="background:var(--lite)"></span>Pago</span></div></header>${fs.length ? chart('cfat', CH.get('cfat'), 210) : empty('Nenhuma fatura')}</section>
+  <section class="panel"><header><h2>Faturas por mês</h2><div class="legend" style="margin:0"><span><span class="sw" style="background:var(--hero)"></span>Valor da fatura</span><span><span class="sw" style="background:var(--lite)"></span>Pago</span></div></header>${fs.length ? chart('cfat', CH.get('cfat'), 210) : empty('Nenhuma fatura')}</section>
   <section class="panel"><header><h2>Faturas</h2></header>${fs.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Fatura</th><th>Fecha</th><th>Vence</th><th class="n">Valor</th><th class="n">Pago</th><th>Status</th></tr></thead><tbody>
       ${fs.map(f => `<tr class="click ${sel && f.k === sel.k ? 'sel' : ''}" data-act="fatSel" data-k="${f.k}"><td><b>${fmesL(f.k)}</b>${f.itens.every(t => t.st === 'previsto') ? '<span class="sub">só parcelas futuras</span>' : ''}</td><td>${fdm(f.fech)}</td><td>${fdm(f.venc)}</td><td class="n">${mb(f.total)}</td><td class="n">${mb(f.pago)}</td><td>${badge(f.st)}</td></tr>`).join('')}</tbody></table></div>` : empty('Nenhuma fatura')}</section>
   <section class="panel"><header><h2>${sel ? 'Compras da fatura de ' + fmesL(sel.k) : 'Compras'}</h2><label style="flex:0 1 200px"><span class="sr-only">Categoria</span><select data-chg="fatCat"><option value="">Todas as categorias</option>${catOpts('despesa').map(([v, l]) => `<option value="${v}" ${UI.cartoes.cat === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></header>
@@ -315,7 +315,7 @@ function vMetas() {
   if (cur) {
     const [g, i] = cur, pj = goalProj(g, i);
     const ms = ['2026-06', ...MONTHS], cum = ms.map(k => sum(g.hist.filter(h => h.d.slice(0, 7) <= k && h.tipo !== 'parâmetro'), h => (h.tipo === 'retirada' ? -1 : 1) * conv(h.v, accOf(h.conta).m)));
-    CH.set('gev2', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Reservado', color: 'var(--p0)', vals: cum }, { name: 'Valor-alvo', color: 'var(--p1)', vals: ms.map(() => g.alvo), dash: true }] }));
+    CH.set('gev2', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Reservado', color: 'var(--hero)', vals: cum }, { name: 'Valor-alvo', color: 'var(--cmp)', vals: ms.map(() => g.alvo), dash: true }] }));
     const byU = {}; g.hist.filter(h => h.tipo !== 'parâmetro').forEach(h => byU[h.u] = (byU[h.u] || 0) + (h.tipo === 'retirada' ? -1 : 1) * conv(h.v, accOf(h.conta).m));
     const mov = [...g.hist].filter(h => h.tipo !== 'parâmetro').reverse().slice(0, 6);
     det = `<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
@@ -370,7 +370,7 @@ function vOrc() {
   const nd = bi.nd, el = bi.el, k = u.mes, daily = Array.from({ length: nd }, (_, i) => despesas(k + '-' + pad(i + 1), k + '-' + pad(i + 1)));
   const cum = []; daily.reduce((s, v, i) => (cum[i] = s + v), 0);
   const avg = el ? cum[el - 1] / el : 0;
-  CH.set('orcp', e => lines(e, { labels: daily.map((_, i) => String(i + 1)), series: [{ name: 'Gasto acumulado', color: 'var(--p0)', vals: cum.map((v, i) => i < (bi.cur ? el : nd) ? v : null) }, ...(bi.cur ? [{ name: 'Projeção', color: 'var(--p0)', dash: true, vals: cum.map((v, i) => i >= el - 1 ? cum[el - 1] + avg * (i - el + 1) : null) }] : []), { name: 'Orçamento (ritmo linear)', color: 'var(--p1)', dash: true, vals: daily.map((_, i) => bi.plan * (i + 1) / nd) }], smooth: false }));
+  CH.set('orcp', e => lines(e, { labels: daily.map((_, i) => String(i + 1)), series: [{ name: 'Gasto acumulado', color: 'var(--hero)', vals: cum.map((v, i) => i < (bi.cur ? el : nd) ? v : null) }, ...(bi.cur ? [{ name: 'Projeção', color: 'var(--hero)', dash: true, vals: cum.map((v, i) => i >= el - 1 ? cum[el - 1] + avg * (i - el + 1) : null) }] : []), { name: 'Orçamento (ritmo linear)', color: 'var(--cmp)', dash: true, vals: daily.map((_, i) => bi.plan * (i + 1) / nd) }], smooth: false }));
   const others = Object.entries(T.filter(t => ACTIVE(t) && isDesp(t) && t.d.slice(0, 7) === k && !(t.cat in bi.b.cats)).reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) - tv(t), o), {})).filter(([, v]) => v > 0.005);
   const prevKs = keys.filter(x => x <= k).slice(-3), cats = Object.keys(bi.b.cats);
   const saude = { 'dentro do limite': 'Bom', 'atenção': 'Atenção', excedido: 'Excedido' }[bi.st] || bi.st;
@@ -388,7 +388,7 @@ function vOrc() {
   <div class="bento gap">
     <section class="panel c7">${calHeat(u.cal)}</section>
     <div class="col c5">
-      <section class="panel"><header><h2>Tendência de consumo</h2><span class="note">${fmesL(k)}</span></header>${chart('orcp', CH.get('orcp'), 220)}<div class="legend"><span>${sw(0)}Gasto acumulado${bi.cur ? ' (tracejado: projeção)' : ''}</span><span>${sw(1)}Orçamento em ritmo linear</span></div>
+      <section class="panel"><header><h2>Tendência de consumo</h2><span class="note">${fmesL(k)}</span></header>${chart('orcp', CH.get('orcp'), 220)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Gasto acumulado${bi.cur ? ' (tracejado: projeção)' : ''}</span><span><span class="sw" style="background:var(--cmp)"></span>Orçamento em ritmo linear</span></div>
         <p class="note">${bi.cur ? `No ritmo atual o mês fecha em ${mb(bi.proj)}, ${bi.proj > bi.plan ? `${mb(bi.proj - bi.plan)} acima` : `${mb(bi.plan - bi.proj)} abaixo`} do orçamento.` : ''}</p></section>
       <section class="panel"><header><h2>Comparação com meses anteriores</h2></header>
         ${cats.map(c => { const vals = prevKs.map(x => gastoCat(x, c)), mx = Math.max(...vals, ...prevKs.map(x => BUDGETS[x].cats[c] || 0), 1); return `<div style="margin-bottom:12px"><div style="font-size:13.5px;font-weight:600;margin-bottom:4px">${sw(catOf(c).c)}${esc(catOf(c).nome)}</div>${prevKs.map((x, j) => `<div class="steps"><div class="s" style="grid-template-columns:56px minmax(0,1fr) 100px"><span class="note">${fmes(x)}</span><div class="bar"><i style="width:${vals[j] / mx * 100}%;${x === k ? '' : 'background:var(--lite)'}"></i><span class="mk" style="left:${(BUDGETS[x].cats[c] || 0) / mx * 100}%"></span></div><span class="n" style="font-size:12.5px">${mb(vals[j])}</span></div></div>`).join('')}</div>`; }).join('')}
@@ -419,7 +419,7 @@ function vInv() {
   const compras = sum(INV_MOVS.filter(m => m.tipo === 'compra'), m => -m.v), vendas = sum(INV_MOVS.filter(m => m.tipo === 'venda'), m => m.v), valz = mk.at(-1) - mk[0] - compras + vendas;
   const rent = (mk.at(-1) - mk[0] - compras + vendas + rend) / (mk[0] + (compras - vendas) / 2);
   const bench = []; mk.forEach((_, i) => bench.push(i ? bench[i - 1] * 1.0089 + (ap[i] - ap[i - 1]) : mk[0]));
-  CH.set('invev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Valor de mercado', color: 'var(--p0)', vals: mk }, { name: 'Total aportado', color: 'var(--p1)', vals: ap, dash: true }, ...(u.bench ? [{ name: 'Referência CDI (exemplo)', color: 'var(--p3)', vals: bench, dash: true }] : [])], zero: false, step: true }));
+  CH.set('invev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Valor de mercado', color: 'var(--hero)', vals: mk }, { name: 'Total aportado', color: 'var(--cmp)', vals: ap, dash: true }, ...(u.bench ? [{ name: 'Referência CDI (exemplo)', color: 'var(--p3)', vals: bench, dash: true }] : [])], zero: false, step: true }));
   const clsOf = m => ASSETS.find(a => a.id === m.ativo)?.classe || 'Outros';
   const rcls = [...new Set(INV_MOVS.filter(m => m.tipo === 'rendimento' && (!filt || ids.includes(m.ativo))).map(clsOf))];
   CH.set('invr', el => sbars(el, { labels: MONTHS.map(fmes), series: rcls.map((c, i) => ({ name: c, color: `var(--p${[0, 6, 3, 2, 4, 5][i % 6]})`, vals: MONTHS.map(k => sum(INV_MOVS.filter(m => m.tipo === 'rendimento' && m.d.slice(0, 7) === k && clsOf(m) === c && (!filt || ids.includes(m.ativo))), m => m.v)) })) }));
@@ -436,7 +436,7 @@ function vInv() {
     <div class="kpi"><span class="l">Resultado não realizado</span><span class="v ${unr >= 0 ? 'up' : 'down'}">${mb(unr)}</span><span class="d">${pct(unr / cost)}</span></div><div class="kpi"><span class="l">Rendimentos recebidos</span><span class="v">${mb(rend)}</span><span class="d">jul a dez/2026</span></div>
     ${filt ? '' : `<div class="kpi"><span class="l">Rentabilidade no período</span><span class="v">${pct(rent)}</span><span class="d">jul a dez, descontados aportes</span></div><div class="kpi"><span class="l">Variação do patrimônio</span><span class="v">${mb(mk.at(-1) - mk[0])}</span><span class="d">${pct((mk.at(-1) - mk[0]) / mk[0])} desde 1 jul</span></div>`}</div>
   <div class="bento gap">
-    <section class="panel c7"><header><div><h2>Valor da carteira</h2><span class="note">carteira completa · aportes × valor de mercado</span><div class="row" style="gap:10px"><span class="big2">${mb(mk.at(-1))}</span>${dp(mk.at(-1), mk[0])}</div><span class="note">${mk.at(-1) - mk[0] >= 0 ? '+' : '−'}${mb(Math.abs(mk.at(-1) - mk[0]))} desde 1 jul</span></div></header>${chart('invev', CH.get('invev'), 230)}<div class="legend"><span>${sw(0)}Valor de mercado</span><span>${sw(1)}Total aportado</span>${u.bench ? `<span>${sw(3)}Referência CDI (0,89% a.m., exemplo)</span>` : ''}</div></section>
+    <section class="panel c7"><header><div><h2>Valor da carteira</h2><span class="note">carteira completa · aportes × valor de mercado</span><div class="row" style="gap:10px"><span class="big2">${mb(mk.at(-1))}</span>${dp(mk.at(-1), mk[0])}</div><span class="note">${mk.at(-1) - mk[0] >= 0 ? '+' : '−'}${mb(Math.abs(mk.at(-1) - mk[0]))} desde 1 jul</span></div></header>${chart('invev', CH.get('invev'), 230)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Valor de mercado</span><span><span class="sw" style="background:var(--cmp)"></span>Total aportado</span>${u.bench ? `<span>${sw(3)}Referência CDI (0,89% a.m., exemplo)</span>` : ''}</div></section>
     <section class="panel c5"><header><div><h2>Rendimentos por mês</h2><span class="note">por classe de ativo</span><div class="row" style="gap:10px"><span class="big2">${mb(rend)}</span></div><span class="note">pagos em conta, jul a dez</span></div></header>${chart('invr', CH.get('invr'), 230)}<div class="legend">${rcls.map((c, i) => `<span>${sw([0, 6, 3, 2, 4, 5][i % 6])}${esc(c)}</span>`).join('')}</div></section>
     <section class="panel c4"><header><h2>Lista de observação</h2><button class="btn link sm" data-act="watchAdd">+ Adicionar</button></header><p class="note" style="margin:0 0 6px">Não fazem parte do patrimônio.</p>
       ${WATCH.length ? `<div class="list">${WATCH.map((w, i) => `<div class="li wl"><span class="row" style="flex-wrap:nowrap;gap:10px">${tk(w)}<span><span class="t">${esc(w.tk)}</span><br><span class="s">${esc(w.nome)}</span></span></span><span class="n"><b>${money(w.cot, w.m)}</b><br><span class="pill ${w.vr >= 0 ? 'up' : 'down'}">${w.vr >= 0 ? '+' : ''}${num(w.vr, 1)}%</span> <button class="btn link sm" data-act="watchDel" data-i="${i}" aria-label="Remover ${esc(w.tk)}">remover</button></span></div>`).join('')}</div><p class="note">Cotações de ${fd(WATCH[0].d)} · ${esc(WATCH[0].fonte)}</p>` : empty('Lista vazia')}</section>
@@ -498,14 +498,14 @@ function vRel() {
   const u = UI.rel, ms = relMonths(), gen = `${fd(HOJE)} às ${hora()}`, gg = u.gg || 'mensal';
   const grpOf = g => { const s0 = u.gran; u.gran = g; const r = relGroups(ms); u.gran = s0; return r; };
   const GG = grpOf(gg), R = GG.map(([, f, t]) => receitas(f, t)), D = GG.map(([, f, t]) => despesas(f, t));
-  CH.set('og1', el => sbars(el, { labels: GG.map(g => g[0]), stacked: false, series: [{ name: 'Receitas', color: 'var(--p0)', vals: R }, { name: 'Despesas', color: 'var(--p1)', vals: D }] }));
+  CH.set('og1', el => sbars(el, { labels: GG.map(g => g[0]), stacked: false, series: [{ name: 'Receitas', color: 'var(--hero)', vals: R }, { name: 'Despesas', color: 'var(--cmp)', vals: D }] }));
   const f0 = ms[0] + '-01', t0 = monthEnd(ms.at(-1)) > HOJE ? HOJE : monthEnd(ms.at(-1)), cr = {};
   txIn(f0, t0, isDesp).forEach(t => cr[t.cat] = (cr[t.cat] || 0) - tv(t)); const cats = Object.entries(cr).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]), ct = sum(cats, x => x[1]);
   CH.set('og2', el => donut(el, { items: cats.map(([c, v]) => ({ label: catOf(c).nome, v, color: `var(--p${catOf(c).c})` })), label: 'Despesas', onClick: i => goTx({ cat: cats[i][0], de: f0, ate: t0 }) }));
   const mR = ms.map(k => receitas(k + '-01', monthEnd(k))), mD = ms.map(k => despesas(k + '-01', monthEnd(k))), acc = []; mR.reduce((s, r, i) => (acc[i] = s + r - mD[i]), 0);
   const meta = ms.map((_, i) => sum(mR.slice(0, i + 1)) * u.metaPoup / 100);
-  CH.set('og3', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Poupança acumulada', color: 'var(--p0)', vals: acc }, { name: `Meta de ${u.metaPoup}% das receitas`, color: 'var(--p1)', vals: meta, dash: true }] }));
-  const gm = u.gm || 'todas', all = [{ k: 'receitas', name: 'Receitas', color: 'var(--p2)', vals: mR }, { k: 'despesas', name: 'Despesas', color: 'var(--p1)', vals: mD }, { k: 'resultado', name: 'Resultado', color: 'var(--p3)', vals: mR.map((r, i) => r - mD[i]) }];
+  CH.set('og3', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Poupança acumulada', color: 'var(--hero)', vals: acc }, { name: `Meta de ${u.metaPoup}% das receitas`, color: 'var(--cmp)', vals: meta, dash: true }] }));
+  const gm = u.gm || 'todas', all = [{ k: 'receitas', name: 'Receitas', color: 'var(--p2)', vals: mR }, { k: 'despesas', name: 'Despesas', color: 'var(--cmp)', vals: mD }, { k: 'resultado', name: 'Resultado', color: 'var(--p3)', vals: mR.map((r, i) => r - mD[i]) }];
   CH.set('og4', el => lines(el, { labels: ms.map(fmes), series: all.filter(s => gm === 'todas' || s.k === gm), area: gm !== 'todas' }));
   const sg = sum(mR) ? (sum(mR) - sum(mD)) / sum(mR) : 0;
   const rows = [['mês', 'receitas', 'despesas', 'resultado', 'poupança acumulada'], ...ms.map((k, i) => [fmes(k), r2(mR[i]), r2(mD[i]), r2(mR[i] - mD[i]), r2(acc[i])])];
@@ -516,10 +516,10 @@ function vRel() {
   <div class="filters"><label>De${mSel('ini')}</label><label>Até${mSel('fim')}</label><label>Meta de poupança (%)<input type="number" name="metaPoup" data-chg="relF" value="${u.metaPoup}" min="0" max="100" step="1"></label></div>
   <p class="note" style="margin:0 0 14px">Gerado em ${gen} · ${fmesL(ms[0])} a ${fmesL(ms.at(-1))} · Valores em ${SETTINGS.base}</p>
   <div class="bento">
-    <section class="panel c6"><header><div><h2>Receitas × despesas</h2><span class="note">compare entradas e saídas ao longo do tempo</span></div></header>${seg('relGG', gg, [['mensal', 'Mensal'], ['trimestral', 'Trimestral'], ['anual', 'Anual']])}${chart('og1', CH.get('og1'), 230)}<div class="legend"><span>${sw(0)}Receitas</span><span>${sw(1)}Despesas</span></div></section>
+    <section class="panel c6"><header><div><h2>Receitas × despesas</h2><span class="note">compare entradas e saídas ao longo do tempo</span></div></header>${seg('relGG', gg, [['mensal', 'Mensal'], ['trimestral', 'Trimestral'], ['anual', 'Anual']])}${chart('og1', CH.get('og1'), 230)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Receitas</span><span><span class="sw" style="background:var(--cmp)"></span>Despesas</span></div></section>
     <section class="panel c6"><header><div><h2>Despesas por categoria</h2><span class="note">distribuição no período · clique para ver as transações</span></div></header>
       ${cats.length ? `<div class="dsplit">${chart('og2', CH.get('og2'), 220)}<div class="list">${cats.slice(0, 7).map(([c, v]) => `<button class="li cl" data-act="relCatAll" data-c="${c}"><span class="pc" style="--c:var(--p${catOf(c).c})">${pct(v / ct, 0)}</span><span class="t">${esc(catOf(c).nome)}</span><span class="n">${mb(v)}</span></button>`).join('')}</div></div>` : empty('Sem despesas no período')}</section>
-    <section class="panel c6"><header><div><h2>Evolução da poupança <span class="pill ${sg >= u.metaPoup / 100 ? 'up' : 'down'}">${pct(sg, 1)}</span></h2><span class="note">resultado acumulado × meta de poupança</span></div></header>${chart('og3', CH.get('og3'), 230)}<div class="legend"><span>${sw(0)}Poupança acumulada</span><span>${sw(1)}Meta de ${u.metaPoup}% das receitas</span></div></section>
+    <section class="panel c6"><header><div><h2>Evolução da poupança <span class="pill ${sg >= u.metaPoup / 100 ? 'up' : 'down'}">${pct(sg, 1)}</span></h2><span class="note">resultado acumulado × meta de poupança</span></div></header>${chart('og3', CH.get('og3'), 230)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Poupança acumulada</span><span><span class="sw" style="background:var(--cmp)"></span>Meta de ${u.metaPoup}% das receitas</span></div></section>
     <section class="panel c6"><header><div><h2>Tendências financeiras</h2><span class="note">padrões mês a mês</span></div></header>${seg('relGM', gm, [['todas', 'Todas'], ['receitas', 'Receitas'], ['despesas', 'Despesas'], ['resultado', 'Resultado']])}${chart('og4', CH.get('og4'), 230)}<div class="legend">${all.filter(s => gm === 'todas' || s.k === gm).map(s => `<span><span class="sw" style="background:${s.color}"></span>${s.name}</span>`).join('')}</div></section>
   </div>${relTable(rows)}`;
 }
