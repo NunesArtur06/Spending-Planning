@@ -2,35 +2,12 @@
 
 /* ================= METAS ================= */
 function goalProj(g, i) { if (i.st === 'concluída' || i.rest <= 0) return null; if (i.ritmo <= 0) return 'sem aportes recentes'; return fd(addM(HOJE, Math.ceil(i.rest / i.ritmo))); }
-function vMetas() {
-  const G = GOALS.filter(g => !g.arq), I = G.map(g => [g, goalInfo(g)]), arq = GOALS.filter(g => g.arq);
-  const prox = G.filter(g => g.prazo >= HOJE).sort((a, b) => a.prazo.localeCompare(b.prazo))[0];
-  const risco = I.filter(([, i]) => i.st === 'em risco' || i.st === 'atrasada');
-  const contas = [...new Set(GOALS.flatMap(g => Object.keys(g.aloc)))].map(accOf);
-  return `<div class="ph"><div><h1>Metas financeiras</h1><p>Metas dão finalidade a um dinheiro que já existe nas contas. Elas não aumentam o patrimônio.</p></div><button class="btn pri" data-act="newGoal">${ic('plus', 18)} Nova meta</button></div>
-  <div class="kpis"><div class="kpi"><span class="l">Metas ativas</span><span class="v">${G.length}</span></div><div class="kpi"><span class="l">Soma dos valores-alvo</span><span class="v">${mb(sum(G, g => g.alvo))}</span></div>
-    <div class="kpi"><span class="l">Total reservado</span><span class="v">${mb(sum(I, x => x[1].res))}</span><span class="d">${pct(sum(I, x => x[1].res) / sum(G, g => g.alvo), 0)} do total</span></div>
-    <div class="kpi"><span class="l">Próximo prazo</span><span class="v" style="font-size:18px">${prox ? esc(prox.nome) : '—'}</span><span class="d">${prox ? fd(prox.prazo) : ''}</span></div>
-    <div class="kpi"><span class="l">Em risco ou atrasadas</span><span class="v ${risco.length ? 'warnc' : ''}">${risco.length}</span><span class="d">${risco.map(([g]) => esc(g.nome)).join(', ') || 'nenhuma'}</span></div></div>
-  <section class="panel gap"><header><h2>Alocação interna por conta</h2><span class="note">a soma alocada não pode passar do saldo</span></header>
-    ${contas.map(a => { const s = saldo(a.id), al = alocado(a.id); return `<div style="margin-bottom:12px"><div class="row sp" style="font-size:14px"><span><b>${esc(a.nome)}</b> <span class="mut">saldo ${money(s, a.m)}</span></span><span>alocado ${money(al, a.m)} · <b>livre ${money(s - al, a.m)}</b></span></div>${bar(s ? al / s : 0, 'x')}</div>`; }).join('')}</section>
-  <div class="g3 gap">${I.map(([g, i]) => { const pj = goalProj(g, i); return `<section class="panel goal">
-    <div class="hd"><div><div class="note">${GOAL_CATS[g.cat]} · prioridade ${esc(g.prio)}${g.part.length > 1 ? ' · compartilhada' : ''}</div><h3 style="font:400 23px/1.15 var(--fd);margin:2px 0 0">${esc(g.nome)}</h3></div>${badge(i.st)}</div>
-    <div class="v">${mb(i.res)} <span class="mut" style="font-size:14px;font-weight:400">de ${mb(g.alvo)}</span></div>
-    ${bar(i.p, i.st === 'em risco' ? 'warn' : i.st === 'atrasada' ? 'err' : 'x')}<div class="row sp note"><span>${pct(i.p, 0)} concluído</span><span>faltam ${mb(i.rest)}</span></div>
-    ${i.rest > 0 ? `<div class="minis"><div>Por mês<b>${mb(i.nec)}</b></div><div>Por semana<b>${mb(i.porSem)}</b></div><div>Por dia<b>${mb(i.porDia)}</b></div></div>` : ''}
-    <div class="note">Prazo ${fd(g.prazo)}${i.dias ? ` · ${Math.round(i.meses)} meses` : ' · prazo encerrado'} · ritmo atual ${mb(i.ritmo)}/mês</div>
-    ${i.st === 'em risco' ? `<div class="callout warn">No ritmo atual, a meta seria atingida em ${pj}, depois do prazo.</div>` : i.st === 'atrasada' ? `<div class="callout err">O prazo passou com ${mb(i.rest)} em falta. Ajuste o prazo ou o valor-alvo.</div>` : ''}
-    <div class="row"><button class="btn sm pri" data-act="goalMove" data-id="${g.id}" data-t="aporte">Aportar</button><button class="btn sm" data-act="goalMove" data-id="${g.id}" data-t="retirada">Retirar</button><button class="btn sm" data-act="goalOpen" data-id="${g.id}">Detalhes</button></div></section>`; }).join('')}</div>
-  <p class="note gap">Premissas: o aporte necessário divide o valor restante pelo tempo até o prazo, sem considerar rendimentos futuros. O ritmo atual é a média mensal de aportes menos retiradas dos últimos 6 meses.</p>
-  ${arq.length ? `<details class="gap"><summary>${arq.length} metas arquivadas</summary>${arq.map(g => `<div class="li"><span>${esc(g.nome)}</span><button class="btn sm" data-act="goalArch" data-id="${g.id}">Reativar</button></div>`).join('')}</details>` : ''}`;
-}
 ACT.goalOpen = d => {
   const g = GOALS.find(x => x.id === d.id);
   drawer(g.nome, () => {
     const i = goalInfo(g), disp = sum(Object.keys(g.aloc), c => conv(Math.max(0, livre(c)), accOf(c).m));
     const ms = ['2026-06', ...MONTHS], cum = ms.map(k => sum(g.hist.filter(h => h.d.slice(0, 7) <= k && h.tipo !== 'parâmetro'), h => (h.tipo === 'retirada' ? -1 : 1) * conv(h.v, accOf(h.conta).m)));
-    CH.set('gev', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Reservado', color: 'var(--p0)', vals: cum }, { name: 'Valor-alvo', color: 'var(--p1)', vals: ms.map(() => g.alvo), dash: true }] }));
+    CH.set('gev', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Reservado', color: 'var(--hero)', vals: cum }, { name: 'Valor-alvo', color: 'var(--cmp)', vals: ms.map(() => g.alvo), dash: true }] }));
     const byU = {}; g.hist.filter(h => h.tipo !== 'parâmetro').forEach(h => byU[h.u] = (byU[h.u] || 0) + (h.tipo === 'retirada' ? -1 : 1) * conv(h.v, accOf(h.conta).m));
     return `<p style="margin-top:0">${esc(g.desc)}</p><div class="row" style="margin-bottom:16px">${badge(i.st)}<button class="btn sm pri" data-act="goalMove" data-id="${g.id}" data-t="aporte">Aportar</button><button class="btn sm" data-act="goalMove" data-id="${g.id}" data-t="retirada">Retirar</button><button class="btn sm" data-act="goalEdit" data-id="${g.id}">Editar parâmetros</button><button class="btn sm" data-act="goalArch" data-id="${g.id}">Arquivar</button></div>
     <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><span class="l">Reservado</span><span class="v" style="font-size:18px">${mb(i.res)}</span></div><div class="kpi"><span class="l">Livre nas contas da meta</span><span class="v" style="font-size:18px">${mb(disp)}</span></div><div class="kpi"><span class="l">Ainda necessário</span><span class="v" style="font-size:18px">${mb(i.rest)}</span></div></div>
@@ -70,52 +47,6 @@ ACT.newGoal = () => modal({ title: 'Nova meta', body: `<div class="fields">${F('
     GOALS.push({ id: 'g' + Date.now(), nome: v.nome.trim(), desc: v.desc, cat: v.cat, alvo, inicio: v.inicio, prazo: v.prazo, prio: v.prio, aloc: {}, part: v.part.split(',').map(s => s.trim()).filter(Boolean), arq: false, hist: [{ d: HOJE, tipo: 'parâmetro', v: 0, conta: '', u: 'Você', obs: 'Meta criada' }] }); log('Meta criada', v.nome.trim()); toast('Meta criada.'); if (route() !== 'metas') go('metas'); } });
 
 /* ================= ORÇAMENTOS ================= */
-function vOrc() {
-  const u = UI.orc, keys = Object.keys(BUDGETS).sort(), bi = budgetInfo(u.mes), last = keys.at(-1);
-  const head = `<div class="ph"><div><h1>Orçamentos</h1><p>Limites planejados de despesas. Transferências, aportes e pagamentos de fatura não contam como gasto.</p></div>
-    <div class="row"><label class="sr-only" for="orcmes" style="position:absolute;left:-9999px">Mês</label><select id="orcmes" data-chg="orcMes" style="width:auto">${keys.map(k => `<option value="${k}" ${k === u.mes ? 'selected' : ''}>${fmesL(k)}</option>`).join('')}</select>
-    <button class="btn" data-act="orcCopy">Criar ${fmesL(nextK(last))} a partir de ${fmes(last)}</button>${bi ? `<button class="btn pri" data-act="orcEdit">Editar orçamento</button>` : ''}</div></div>`;
-  if (!bi) return head + empty('Sem orçamento neste mês', 'Copie a estrutura de um mês anterior para começar.');
-  const nd = bi.nd, el = bi.el, k = u.mes, daily = Array.from({ length: nd }, (_, i) => despesas(k + '-' + pad(i + 1), k + '-' + pad(i + 1)));
-  const cum = []; daily.reduce((s, v, i) => (cum[i] = s + v), 0);
-  const avg = el ? cum[el - 1] / el : 0;
-  CH.set('orcp', e => lines(e, { labels: daily.map((_, i) => String(i + 1)), series: [{ name: 'Gasto acumulado', color: 'var(--p0)', vals: cum.map((v, i) => i < (bi.cur ? el : nd) ? v : null) }, ...(bi.cur ? [{ name: 'Projeção', color: 'var(--p0)', dash: true, vals: cum.map((v, i) => i >= el - 1 ? cum[el - 1] + avg * (i - el + 1) : null) }] : []), { name: 'Orçamento (ritmo linear)', color: 'var(--p1)', dash: true, vals: daily.map((_, i) => bi.plan * (i + 1) / nd) }] }));
-  const others = Object.entries(T.filter(t => ACTIVE(t) && isDesp(t) && t.d.slice(0, 7) === k && !(t.cat in bi.b.cats)).reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) - tv(t), o), {})).filter(([, v]) => v > 0.005);
-  const prevKs = keys.filter(x => x <= k).slice(-3);
-  const cats = Object.keys(bi.b.cats);
-  return head + `
-  <div class="kpis"><div class="kpi"><span class="l">Orçamento total</span><span class="v">${mb(bi.plan)}</span></div><div class="kpi"><span class="l">Total gasto</span><span class="v">${mb(bi.gasto)}</span>${bar(bi.p)}</div>
-    <div class="kpi"><span class="l">Restante</span><span class="v ${bi.rest < 0 ? 'down' : ''}">${mb(bi.rest)}</span></div><div class="kpi"><span class="l">Consumido</span><span class="v">${pct(bi.p, 0)}</span></div>
-    <div class="kpi"><span class="l">Dias restantes</span><span class="v">${bi.diasRest}</span><span class="d">de ${nd}</span></div><div class="kpi"><span class="l">Projeção até o fim do mês</span><span class="v">${mb(bi.proj)}</span><span class="d">${bi.cur ? 'ritmo médio de ' + mb(avg) + '/dia' : 'período encerrado'}</span></div>
-    <div class="kpi"><span class="l">Situação</span><span class="v" style="font-size:16px">${badge(bi.st)}</span><span class="d">alertas em ${bi.b.alertas.join('% e ')}%</span></div></div>
-  <div class="g2 gap" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))">
-    <section><h2>Categorias orçadas</h2><div class="tbl"><table class="stack"><thead><tr><th>Categoria</th><th class="n">Planejado</th><th class="n">Gasto</th><th class="n">Restante</th><th>Utilizado</th><th>Status</th></tr></thead><tbody>
-      ${bi.rows.map(r => `<tr class="click" data-act="orcCat" data-c="${r.c}"><td>${sw(catOf(r.c).c)}<b>${esc(catOf(r.c).nome)}</b>${r.carry ? `<span class="sub">inclui ${mb(r.carry)} do mês anterior</span>` : ''}</td><td class="n">${mb(r.plan)}</td><td class="n">${mb(r.g)}</td><td class="n ${r.rest < 0 ? 'down' : ''}">${mb(r.rest)}</td><td style="min-width:110px">${bar(r.p)}<span class="sub">${pct(r.p, 0)}</span></td><td>${badge(r.st)}</td></tr>
-        ${r.subs.map(s => `<tr class="click" data-act="orcCat" data-c="${r.c}"><td style="padding-left:28px">↳ ${esc(s.sub)}</td><td class="n">${mb(s.plan)}</td><td class="n">${mb(s.g)}</td><td class="n ${s.rest < 0 ? 'down' : ''}">${mb(s.rest)}</td><td>${bar(s.p)}<span class="sub">${pct(s.p, 0)}</span></td><td>${badge(s.st)}</td></tr>`).join('')}`).join('')}
-      ${others.map(([c, v]) => `<tr class="click" data-act="orcCat" data-c="${c}"><td>${sw(catOf(c).c)}${esc(catOf(c).nome)}<span class="sub">sem orçamento definido</span></td><td class="n">—</td><td class="n">${mb(v)}</td><td class="n">—</td><td></td><td>${badge('atenção')}</td></tr>`).join('')}</tbody></table></div></section>
-    <section class="panel"><header><h2>Tendência de consumo</h2><span class="note">${fmesL(k)}</span></header>${chart('orcp', CH.get('orcp'), 260)}<div class="legend"><span>${sw(0)}Gasto acumulado${bi.cur ? ' (tracejado: projeção)' : ''}</span><span>${sw(1)}Orçamento em ritmo linear</span></div>
-      <p class="note">${bi.cur ? `No ritmo atual o mês fecha em ${mb(bi.proj)}, ${bi.proj > bi.plan ? `${mb(bi.proj - bi.plan)} acima` : `${mb(bi.plan - bi.proj)} abaixo`} do orçamento.` : ''}</p></section>
-  </div>
-  <div class="g2 gap2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))">
-    <section>${calHeat(u.cal)}</section>
-    <section><h2>Comparação com meses anteriores</h2>
-      ${cats.map(c => { const vals = prevKs.map(x => gastoCat(x, c)), mx = Math.max(...vals, ...prevKs.map(x => BUDGETS[x].cats[c] || 0), 1); return `<div style="margin-bottom:12px"><div style="font-size:14px;font-weight:500">${sw(catOf(c).c)}${esc(catOf(c).nome)}</div>${prevKs.map((x, j) => `<div class="steps"><div class="s" style="grid-template-columns:56px minmax(0,1fr) 110px"><span class="note">${fmes(x)}</span><div class="bar"><i style="width:${vals[j] / mx * 100}%;${x === k ? '' : 'background:var(--mut)'}"></i><span class="mk" style="left:${(BUDGETS[x].cats[c] || 0) / mx * 100}%"></span></div><span class="n" style="font-size:13px">${mb(vals[j])}</span></div></div>`).join('')}</div>`; }).join('')}
-      <p class="note">Barras: gasto do mês. Traço vertical: valor planejado naquele mês.</p>
-      <h3 class="gap">Configurações do período</h3>
-      <label class="ck"><input type="checkbox" data-chg="orcRoll" ${bi.b.rollover ? 'checked' : ''}> Transferir o valor não utilizado para o mês seguinte</label>
-      <p class="note">Alertas de consumo em ${bi.b.alertas.join('% e ')}% — altere em Editar orçamento.</p></section>
-  </div>`;
-}
-function calHeat(k) {
-  const f = k + '-01', to = monthEnd(k), nd = +to.slice(8), off = (pd(f).getDay() + 6) % 7, sel = UI.orc.dia;
-  const days = Array.from({ length: nd }, (_, i) => { const d = k + '-' + pad(i + 1), L = txIn(d, d, isDesp); return { d, v: -sum(L, tv), n: L.length }; });
-  const mx = Math.max(...days.map(x => x.v), 1), L = sel && sel.slice(0, 7) === k ? txIn(sel, sel, isDesp) : [];
-  return `<div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">Calendário de gastos</h2><div class="row"><button class="icon" data-act="calNav" data-n="-1" aria-label="Mês anterior">${ic('left')}</button><b style="min-width:130px;text-align:center">${fmesL(k)}</b><button class="icon" data-act="calNav" data-n="1" aria-label="Próximo mês">${ic('right')}</button></div></div>
-  <div class="cal">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(w => `<span class="wd">${w}</span>`).join('')}${'<span class="day out"></span>'.repeat(off)}
-  ${days.map(x => { const i = Math.round(x.v / mx * 85); return `<button class="day ${i > 45 ? 'hi' : ''} ${x.d === HOJE ? 'today' : ''}" style="--i:${i}%" data-act="calDay" data-d="${x.d}" aria-pressed="${x.d === sel}" aria-label="${fd(x.d)}: ${mb(x.v)} em ${x.n} transações"><span class="dn">${+x.d.slice(8)}</span>${x.n ? `<small>${compact(x.v)}</small><small>${x.n} tx</small>` : ''}</button>`; }).join('')}</div>
-  <p class="note">Cor mais intensa indica dias com mais gasto. Selecione um dia para ver as transações.</p>
-  ${sel && sel.slice(0, 7) === k ? `<h3 class="gap">${fd(sel)}</h3>${L.length ? `<div class="list">${L.map(t => `<button class="li" data-act="txOpen" data-id="${t.id}"><span><span class="t">${esc(t.desc)}</span><br><span class="s">${esc(catOf(t.cat).nome)} · ${esc(srcName(t))}</span></span><span class="n">${money(t.v, t.m)}</span></button>`).join('')}</div>` : '<p class="note">Sem despesas neste dia.</p>'}` : ''}`;
-}
 ACT.orcMes = (d, el) => { UI.orc.mes = el.value; UI.orc.cal = el.value; UI.orc.dia = null; render(); };
 ACT.calNav = d => { UI.orc.cal = nextK(UI.orc.cal, +d.n); UI.orc.dia = null; render(); };
 ACT.calDay = d => { UI.orc.dia = UI.orc.dia === d.d ? null : d.d; render(); };
@@ -137,48 +68,6 @@ ACT.orcEdit = () => {
 };
 
 /* ================= INVESTIMENTOS ================= */
-function vInv() {
-  const u = UI.inv, A = ASSETS.filter(a => (!u.inst || a.inst === u.inst) && (!u.classe || a.classe === u.classe)), filt = !!(u.inst || u.classe);
-  const mkt = sum(A, invValue), cost = sum(A, invCost), unr = mkt - cost, ids = A.map(a => a.id);
-  const movs = INV_MOVS.filter(m => !filt || ids.includes(m.ativo) || (!m.ativo && !filt)).sort((a, b) => b.d.localeCompare(a.d));
-  const rend = sum(INV_MOVS.filter(m => m.tipo === 'rendimento' && (!filt || ids.includes(m.ativo))), m => conv(m.v, 'BRL'));
-  const mk = [...INV_HIST.mercado.slice(0, -1), invTotal()], ap = [...INV_HIST.aportado.slice(0, -1), sum(ASSETS, invCost)];
-  const compras = sum(INV_MOVS.filter(m => m.tipo === 'compra'), m => -m.v), vendas = sum(INV_MOVS.filter(m => m.tipo === 'venda'), m => m.v), valz = mk.at(-1) - mk[0] - compras + vendas;
-  const rent = (mk.at(-1) - mk[0] - compras + vendas + rend) / (mk[0] + (compras - vendas) / 2);
-  const bench = []; mk.forEach((_, i) => bench.push(i ? bench[i - 1] * 1.0089 + (ap[i] - ap[i - 1]) : mk[0]));
-  CH.set('invev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Valor de mercado', color: 'var(--p0)', vals: mk }, { name: 'Total aportado', color: 'var(--p1)', vals: ap }, ...(u.bench ? [{ name: 'Referência CDI (exemplo)', color: 'var(--p3)', vals: bench, dash: true }] : [])], zero: false }));
-  const rm = MONTHS.map(k => sum(INV_MOVS.filter(m => m.tipo === 'rendimento' && m.d.slice(0, 7) === k && (!filt || ids.includes(m.ativo))), m => m.v));
-  CH.set('invr', el => bars(el, { labels: MONTHS.map(fmes), series: [{ name: 'Rendimentos', color: 'var(--p6)', vals: rm }] }));
-  const cls = {}; A.forEach(a => cls[a.classe] = (cls[a.classe] || 0) + invValue(a)); const clsL = Object.entries(cls).sort((a, b) => b[1] - a[1]);
-  const opts = (k, arr) => `<option value="">Todas</option>${[...new Set(arr)].map(x => `<option ${u[k] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
-  const stale = a => dDiff(a.dt, HOJE) > 7;
-  const stp = [['Valor em 1 jul', mk[0], 'mut'], ['+ Compras de ativos', compras, ''], ['− Vendas e resgates', -vendas, 'err'], ['± Valorização de mercado', valz, valz >= 0 ? '' : 'err'], ['Valor em ' + fdm(HOJE), mk.at(-1), 'mut']], smax = Math.max(...stp.map(s => Math.abs(s[1])));
-  return `<div class="ph"><div><h1>Investimentos</h1><p>Posições a valor de mercado. Aportes, rendimentos e valorização aparecem separados.</p></div><div class="row"><button class="btn pri" data-act="invMov">${ic('plus', 18)} Registrar movimentação</button><button class="btn" data-act="invNew">Nova posição</button></div></div>
-  <div class="filters"><label>Instituição<select data-chg="invF" name="inst">${opts('inst', ASSETS.map(a => a.inst))}</select></label><label>Classe<select data-chg="invF" name="classe">${opts('classe', ASSETS.map(a => a.classe))}</select></label>
-    <label class="ck" style="flex:0 0 auto;max-width:none;align-self:flex-end"><input type="checkbox" data-chg="invB" ${u.bench ? 'checked' : ''}> Comparar com referência CDI</label></div>
-  <div class="kpis"><div class="kpi"><span class="l">Patrimônio a mercado</span><span class="v">${mb(mkt)}</span><span class="d">${A.length} posições</span></div><div class="kpi"><span class="l">Total aportado (custo)</span><span class="v">${mb(cost)}</span></div>
-    <div class="kpi"><span class="l">Resultado não realizado</span><span class="v ${unr >= 0 ? 'up' : 'down'}">${mb(unr)}</span><span class="d">${pct(unr / cost)}</span></div><div class="kpi"><span class="l">Rendimentos recebidos</span><span class="v">${mb(rend)}</span><span class="d">jul a dez/2026</span></div>
-    ${filt ? '' : `<div class="kpi"><span class="l">Rentabilidade no período</span><span class="v">${pct(rent)}</span><span class="d">jul a dez, descontados aportes</span></div><div class="kpi"><span class="l">Variação do patrimônio</span><span class="v">${mb(mk.at(-1) - mk[0])}</span><span class="d">${pct((mk.at(-1) - mk[0]) / mk[0])} desde 1 jul</span></div>`}</div>
-  <div class="g2 gap">
-    <section class="panel"><header><h2>Evolução: aportes × valor de mercado</h2><span class="note">carteira completa</span></header>${chart('invev', CH.get('invev'), 240)}<div class="legend"><span>${sw(0)}Valor de mercado</span><span>${sw(1)}Total aportado</span>${u.bench ? `<span>${sw(3)}Referência CDI (0,89% a.m., exemplo)</span>` : ''}</div></section>
-    <section class="panel"><header><h2>De onde veio a variação</h2><span class="note">jul a dez/2026</span></header>
-      ${filt ? '<p class="note">Disponível para a carteira completa. Limpe os filtros.</p>' : `<div class="steps">${stp.map(([l, v, c]) => `<div class="s"><span>${l}</span><div class="bar"><i class="${c}" style="width:${Math.abs(v) / smax * 100}%"></i></div><b class="n">${mb(v)}</b></div>`).join('')}</div>`}
-      <dl class="kv gap" style="font-size:13px"><dt>Aporte</dt><dd>dinheiro enviado da conta para a corretora</dd><dt>Compra</dt><dd>aquisição de ativo com esse dinheiro</dd><dt>Rendimento</dt><dd>juros, dividendos e proventos (${mb(rend)}, pagos em conta)</dd><dt>Valorização</dt><dd>mudança no preço de mercado</dd><dt>Venda ou resgate</dt><dd>saída da posição e retorno à conta</dd></dl></section>
-  </div>
-  <div class="g2 gap">
-    <section class="panel"><header><h2>Alocação por classe</h2></header>${clsL.map(([c, v], i) => `<div style="margin-bottom:10px"><div class="row sp" style="font-size:14px"><span>${sw(i)}${esc(c)}</span><span class="n">${mb(v)} · <b>${pct(v / mkt, 0)}</b></span></div><div class="bar"><i style="width:${v / mkt * 100}%;background:var(--p${i})"></i></div></div>`).join('')}</section>
-    <section class="panel"><header><h2>Rendimentos por mês</h2></header>${chart('invr', CH.get('invr'), 200)}</section>
-  </div>
-  <h2 class="gap2">Posições</h2>
-  <div class="tbl"><table class="stack"><thead><tr><th>Ativo</th><th class="n">Quantidade</th><th class="n">Preço médio</th><th class="n">Cotação</th><th class="n">Valor de mercado</th><th class="n">Resultado</th><th>Instituição</th><th></th></tr></thead><tbody>
-  ${A.map(a => { const v = a.qtd * a.cot, r = v - a.qtd * a.pm; return `<tr><td><b>${esc(a.tk)}</b><span class="sub">${esc(a.nome)} · ${esc(a.classe)}</span></td><td class="n">${num(a.qtd, a.qtd % 1 ? 2 : 0)}</td><td class="n">${money(a.pm, a.m)}</td><td class="n">${money(a.cot, a.m)}<span class="sub ${stale(a) ? 'warnc' : ''}">${stale(a) ? 'desatualizada · ' : ''}${fd(a.dt)}</span></td><td class="n"><b>${money(v, a.m)}</b>${a.m !== SETTINGS.base ? `<span class="sub">${mb(conv(v, a.m))}</span>` : ''}</td><td class="n ${r >= 0 ? 'up' : 'down'}">${money(r, a.m)}<span class="sub">${pct(r / (a.qtd * a.pm))}</span></td><td>${esc(a.inst)}</td><td><button class="btn sm" data-act="invCot" data-id="${a.id}">Atualizar cotação</button></td></tr>`; }).join('')}</tbody></table></div>
-  <p class="note">Cotações informadas manualmente com data da última atualização. A fonte automática de preços é um ponto em aberto da especificação.</p>
-  <div class="g2 gap2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))">
-    <section><h2>Histórico de movimentações</h2><div class="tbl"><table class="stack"><thead><tr><th>Data</th><th>Tipo</th><th>Ativo</th><th class="n">Qtd.</th><th class="n">Valor</th></tr></thead><tbody>${movs.slice(0, 14).map(m => `<tr><td>${fd(m.d)}</td><td>${badge(m.tipo)}</td><td>${m.ativo ? esc(ASSETS.find(a => a.id === m.ativo)?.tk || '') : '—'}${m.obs ? `<span class="sub">${esc(m.obs)}</span>` : ''}</td><td class="n">${m.qtd ? num(m.qtd, m.qtd % 1 ? 2 : 0) : '—'}</td><td class="n ${m.v > 0 ? 'up' : ''}">${mb(m.v)}</td></tr>`).join('')}</tbody></table></div></section>
-    <section><div class="row sp"><h2 style="margin:0">Lista de observação</h2><button class="btn sm" data-act="watchAdd">${ic('plus', 16)} Adicionar</button></div><p class="note">Ativos acompanhados. Não fazem parte do patrimônio.</p>
-      ${WATCH.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Ativo</th><th class="n">Cotação</th><th class="n">Variação</th><th>Data e fonte</th><th></th></tr></thead><tbody>${WATCH.map((w, i) => `<tr><td><b>${esc(w.tk)}</b><span class="sub">${esc(w.nome)}</span></td><td class="n">${money(w.cot, w.m)}</td><td class="n ${w.vr >= 0 ? 'up' : 'down'}">${w.vr >= 0 ? '+' : ''}${num(w.vr, 1)}%</td><td>${fd(w.d)}<span class="sub">${esc(w.fonte)}</span></td><td><button class="btn sm" data-act="watchDel" data-i="${i}">Remover</button></td></tr>`).join('')}</tbody></table></div>` : empty('Lista vazia')}</section>
-  </div>`;
-}
 ACT.invF = (d, el) => { UI.inv[el.name] = el.value; render(); };
 ACT.invB = (d, el) => { UI.inv.bench = el.checked; render(); };
 ACT.invCot = d => { const a = ASSETS.find(x => x.id === d.id); modal({ title: 'Atualizar cotação — ' + a.tk, body: `<div class="fields">${F('Cotação', 'cot', { type: 'number', val: a.cot, req: true })}${F('Data da cotação', 'dt', { type: 'date', val: HOJE })}</div>`, ok: v => { const c = nval(v.cot); if (!(c > 0)) return 'Informe a cotação.'; log('Cotação atualizada', `${a.tk}: ${money(a.cot, a.m)} → ${money(c, a.m)}`); a.cot = c; a.dt = v.dt; toast('Cotação atualizada.'); } }); };
@@ -203,28 +92,6 @@ ACT.watchAdd = () => modal({ title: 'Adicionar à lista de observação', body: 
 ACT.watchDel = d => { WATCH.splice(+d.i, 1); render(); };
 
 /* ================= CONTAS A PAGAR ================= */
-function vPagar() {
-  const u = UI.pagar, O = obligations(), k = HOJE.slice(0, 7), lim = addD(HOJE, u.jan);
-  const aberto = o => !['paga', 'cancelada'].includes(o.st);
-  const aVencer = O.filter(o => aberto(o) && o.venc >= HOJE && o.venc <= lim), venc = O.filter(o => aberto(o) && o.venc < HOJE);
-  const recMes = sum(SERIES.filter(s => s.st === 'ativa' && !s.fim), s => conv(s.freq === 'mensal' ? s.valor : s.freq === 'semanal' ? s.valor * 52 / 12 : s.valor / 12, s.m));
-  const pagoMes = sum(O.flatMap(o => o.pagos.filter(p => (p.d || o.venc).slice(0, 7) === k)), p => p.v);
-  const prox = O.find(o => aberto(o) && o.venc >= HOJE);
-  let L = u.tab === 'prox' ? O.filter(o => aberto(o) && o.venc >= HOJE) : u.tab === 'venc' ? venc : u.tab === 'pagas' ? O.filter(o => o.st === 'paga') : [];
-  L = L.filter(o => (!u.cat || o.cat === u.cat) && (!u.st || o.st === u.st) && (!u.conta || o.conta === u.conta) && (!u.de || o.venc >= u.de) && (!u.ate || o.venc <= u.ate));
-  L.sort(u.sort === 'valor' ? (a, b) => b.valor - a.valor : u.tab === 'pagas' ? (a, b) => b.venc.localeCompare(a.venc) : (a, b) => a.venc.localeCompare(b.venc));
-  const row = o => `<tr><td><b>${esc(o.nome)}</b><span class="sub">${o.kind === 'serie' ? 'recorrente · ' + o.freq : o.kind === 'fatura' ? 'fatura de cartão' : 'única'}${o.anexos?.length ? ' · ' + o.anexos.length + ' anexo(s)' : ''}</span></td><td>${esc(catOf(o.cat).nome)}</td><td>${fd(o.venc)}</td><td class="n">${money(o.valor, o.m)}</td><td class="n">${o.pago ? money(o.pago, o.m) : '—'}${o.rest && o.pago ? `<span class="sub">resta ${money(o.rest, o.m)}</span>` : ''}</td><td>${esc(accOf(o.conta)?.nome || '—')}</td><td>${badge(o.st)}</td>
-    <td><div class="row" style="flex-wrap:nowrap">${aberto(o) ? `<button class="btn sm pri" data-act="oblPay" data-id="${esc(o.id)}">Pagar</button>` : ''}${o.kind !== 'fatura' && aberto(o) ? `<button class="btn sm" data-act="oblEdit" data-id="${esc(o.id)}">Editar</button>` : ''}${o.st === 'paga' && o.pagos[0]?.tx ? `<button class="btn sm" data-act="txOpen" data-id="${o.pagos[0].tx}">Ver pagamento</button>` : ''}</div></td></tr>`;
-  const sel = (name, opts) => `<select data-chg="pagF" name="${name}"><option value="">Todos</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${u[name] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  return `<div class="ph"><div><h1>Contas a pagar</h1><p>Obrigações, vencimentos e recorrências. Ocorrências futuras são previstas e só viram pagamento após a sua confirmação.</p></div><div class="row"><button class="btn pri" data-act="newBill">${ic('plus', 18)} Nova obrigação</button><button class="btn" data-act="pagExp">${ic('copy', 18)} Exportar CSV</button></div></div>
-  <div class="kpis"><div class="kpi"><span class="l">A vencer nos próximos ${u.jan} dias</span><span class="v">${mb(sum(aVencer, o => conv(o.rest, o.m)))}</span><span class="d">${aVencer.length} obrigações</span><div style="margin-top:6px">${seg('pagJan', u.jan, [[7, '7 dias'], [15, '15 dias'], [30, '30 dias']])}</div></div>
-    <div class="kpi"><span class="l">Pendentes</span><span class="v">${O.filter(aberto).length}</span><span class="d">até ${fd(OBL_FIM)}</span></div><div class="kpi"><span class="l">Recorrentes por mês</span><span class="v">${mb(recMes)}</span><span class="d">${SERIES.filter(s => s.st === 'ativa').length} séries ativas</span></div>
-    <div class="kpi"><span class="l">Pago em ${MESL[+k.slice(5) - 1]}</span><span class="v">${mb(pagoMes)}</span></div><div class="kpi"><span class="l">Vencidas</span><span class="v ${venc.length ? 'down' : ''}">${venc.length}</span><span class="d">${mb(sum(venc, o => conv(o.rest, o.m)))} em aberto</span></div>
-    <div class="kpi"><span class="l">Próximo vencimento</span><span class="v" style="font-size:17px">${prox ? esc(prox.nome) : '—'}</span><span class="d">${prox ? fd(prox.venc) + ' · ' + money(prox.rest, prox.m) : ''}</span></div></div>
-  <div class="gap">${tabs('pagTab', u.tab, [['prox', 'Próximas', O.filter(o => aberto(o) && o.venc >= HOJE).length], ['venc', 'Vencidas', venc.length], ['pagas', 'Pagas', O.filter(o => o.st === 'paga').length], ['rec', 'Recorrentes', SERIES.length], ['cal', 'Calendário']])}</div>
-  ${u.tab === 'rec' ? vSeries() : u.tab === 'cal' ? calVenc(O) : `<div class="filters"><label>Categoria${sel('cat', catOpts('despesa').concat([['fatura', 'Pagamento de fatura']]))}</label><label>Status${sel('st', ['a vencer', 'prevista', 'parcialmente paga', 'vencida', 'paga', 'cancelada'].map(s => [s, s]))}</label><label>Conta${sel('conta', accOpts())}</label><label>De<input type="date" name="de" data-chg="pagF" value="${u.de}"></label><label>Até<input type="date" name="ate" data-chg="pagF" value="${u.ate}"></label><label>Ordenar por<select data-chg="pagF" name="sort"><option value="venc">Vencimento</option><option value="valor" ${u.sort === 'valor' ? 'selected' : ''}>Valor</option></select></label></div>
-  ${L.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Obrigação</th><th>Categoria</th><th>Vencimento</th><th class="n">Valor</th><th class="n">Pago</th><th>Conta prevista</th><th>Status</th><th></th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>` : empty('Nada por aqui', u.tab === 'venc' ? 'Nenhuma obrigação vencida.' : 'Ajuste os filtros.')}`}`;
-}
 function vSeries() {
   return `<p class="note" style="margin-top:0">Cada ciclo gera uma única ocorrência, identificada pela série e pela data. Editar a série altera as ocorrências futuras; as já pagas mantêm o histórico.</p>
   <div class="tbl"><table class="stack"><thead><tr><th>Série</th><th>Categoria</th><th class="n">Valor</th><th>Frequência</th><th>Conta</th><th>Vigência</th><th>Status</th><th></th></tr></thead><tbody>
@@ -297,7 +164,7 @@ const REL_TABS = [['rxd', 'Receitas × despesas'], ['cat', 'Despesas por categor
 let REL_DATA = null;
 function relMonths() { const u = UI.rel; return monthsRange(u.ini <= u.fim ? u.ini : u.fim, u.ini <= u.fim ? u.fim : u.ini); }
 function relGroups(ms) { const g = UI.rel.gran; if (g === 'mensal') return ms.map(k => [fmes(k), k + '-01', monthEnd(k)]); const m = {}; ms.forEach(k => { const key = g === 'anual' ? k.slice(0, 4) : `${Math.ceil(+k.slice(5) / 3)}º tri/${k.slice(2, 4)}`; (m[key] = m[key] || []).push(k); }); return Object.entries(m).map(([l, ks]) => [l, ks[0] + '-01', monthEnd(ks.at(-1))]); }
-function vRel() {
+function relClassic() {
   const u = UI.rel, ms = relMonths(), gen = `${fd(HOJE)} às ${hora()}`;
   const mSel = n => `<select data-chg="relF" name="${n}">${MONTHS.map(k => `<option value="${k}" ${u[n] === k ? 'selected' : ''}>${fmesL(k)}</option>`).join('')}</select>`;
   let body = '', params = `${fmesL(ms[0])} a ${fmesL(ms.at(-1))}`, rows = [];
@@ -305,17 +172,17 @@ function vRel() {
   if (u.tab === 'rxd') {
     const G = relGroups(ms), R = G.map(([, f, t]) => sum(txIn(f, t, x => x.tipo === 'receita' && flt(x)), tv)), D = G.map(([, f, t]) => -sum(txIn(f, t, x => isDesp(x) && flt(x)), tv));
     const exc = sum(txIn(ms[0] + '-01', monthEnd(ms.at(-1)), x => (OWN.includes(x.tipo) || ['pagamento_fatura', 'compra_ativo', 'venda_ativo'].includes(x.tipo)) && x.v < 0 && flt(x)), x => -tv(x));
-    CH.set('rel1', el => bars(el, { labels: G.map(g => g[0]), series: [{ name: 'Receitas', color: 'var(--p0)', vals: R }, { name: 'Despesas', color: 'var(--p1)', vals: D }] }));
+    CH.set('rel1', el => bars(el, { labels: G.map(g => g[0]), series: [{ name: 'Receitas', color: 'var(--hero)', vals: R }, { name: 'Despesas', color: 'var(--cmp)', vals: D }] }));
     rows = [['período', 'receitas', 'despesas', 'resultado'], ...G.map((g, i) => [g[0], r2(R[i]), r2(D[i]), r2(R[i] - D[i])])];
     params += ` · ${u.gran}${u.conta ? ' · conta ' + accOf(u.conta).nome : ''}${u.cat ? ' · categoria ' + catOf(u.cat).nome : ''}`;
     body = `<div class="filters"><label>Agrupar${`<select data-chg="relF" name="gran">${['mensal', 'trimestral', 'anual'].map(g => `<option ${u.gran === g ? 'selected' : ''}>${g}</option>`).join('')}</select>`}</label><label>Conta<select data-chg="relF" name="conta"><option value="">Todas</option>${accOpts(true).map(([v, l]) => `<option value="${v}" ${u.conta === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label>Categoria<select data-chg="relF" name="cat">${catOpts(null, true).map(([v, l]) => `<option value="${v}" ${u.cat === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
       <div class="kpis"><div class="kpi"><span class="l">Receitas</span><span class="v">${mb(sum(R))}</span></div><div class="kpi"><span class="l">Despesas</span><span class="v">${mb(sum(D))}</span></div><div class="kpi"><span class="l">Resultado líquido</span><span class="v ${sum(R) - sum(D) >= 0 ? 'up' : 'down'}">${mb(sum(R) - sum(D))}</span></div><div class="kpi"><span class="l">Fora do cálculo</span><span class="v" style="font-size:18px">${mb(exc)}</span><span class="d">transferências, aportes, compras de ativos e faturas</span></div></div>
-      <section class="panel gap">${chart('rel1', CH.get('rel1'), 260)}<div class="legend"><span>${sw(0)}Receitas</span><span>${sw(1)}Despesas</span></div></section>${relTable(rows)}`;
+      <section class="panel gap">${chart('rel1', CH.get('rel1'), 260)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Receitas</span><span><span class="sw" style="background:var(--cmp)"></span>Despesas</span></div></section>${relTable(rows)}`;
   } else if (u.tab === 'cat') {
     const A = u.ma, B = u.mb, cs = CATS.filter(c => c.tipo === 'despesa').map(c => ({ c, a: gastoCat(A, c.id), b: gastoCat(B, c.id) })).filter(x => x.a > 0.005 || x.b > 0.005).sort((x, y) => y.b - x.b), mx = Math.max(...cs.flatMap(x => [x.a, x.b]), 1), tb = sum(cs, x => x.b);
     rows = [['categoria', fmes(A), fmes(B), 'variação', '% de ' + fmes(B)], ...cs.map(x => [x.c.nome, r2(x.a), r2(x.b), r2(x.b - x.a), r2(x.b / tb * 100)])]; params = `${fmesL(A)} comparado a ${fmesL(B)}`;
     body = `<div class="filters"><label>Mês de referência${`<select data-chg="relF" name="ma">${MONTHS.map(k => `<option value="${k}" ${A === k ? 'selected' : ''}>${fmesL(k)}</option>`).join('')}</select>`}</label><label>Comparar com${`<select data-chg="relF" name="mb">${MONTHS.map(k => `<option value="${k}" ${B === k ? 'selected' : ''}>${fmesL(k)}</option>`).join('')}</select>`}</label></div>
-      <section class="panel"><div class="legend" style="margin:0 0 12px"><span><span class="sw" style="background:var(--mut)"></span>${fmesL(A)}</span><span>${sw(0)}${fmesL(B)}</span></div>
+      <section class="panel"><div class="legend" style="margin:0 0 12px"><span><span class="sw" style="background:var(--mut)"></span>${fmesL(A)}</span><span><span class="sw" style="background:var(--hero)"></span>${fmesL(B)}</span></div>
       ${cs.map(x => `<button class="li" style="grid-template-columns:minmax(110px,180px) minmax(0,1fr) auto;padding:8px 0" data-act="relCat" data-c="${x.c.id}"><span>${sw(x.c.c)}${esc(x.c.nome)}</span><span style="display:grid;gap:3px"><span class="bar"><i class="mut" style="width:${x.a / mx * 100}%"></i></span><span class="bar"><i style="width:${x.b / mx * 100}%"></i></span></span><span class="n" style="font-size:13px">${mb(x.b)} <span class="${x.b - x.a > 0 ? 'down' : 'up'}">${x.a ? (x.b >= x.a ? '+' : '') + pct((x.b - x.a) / x.a, 0) : 'novo'}</span><br><span class="mut">${pct(x.b / tb, 0)} do mês</span></span></button>`).join('')}
       <p class="note">Clique numa categoria para ver as transações de origem.</p></section>${relTable(rows)}`;
   } else if (u.tab === 'pat') {
@@ -323,46 +190,46 @@ function vRel() {
     const apM = ms.map(k => sum(INV_MOVS.filter(m => m.tipo === 'aporte' && m.d.slice(0, 7) === k), m => m.v)), vend = ms.map(k => sum(INV_MOVS.filter(m => m.tipo === 'venda' && m.d.slice(0, 7) === k), m => m.v));
     const comp = ms.map(k => sum(INV_MOVS.filter(m => m.tipo === 'compra' && m.d.slice(0, 7) === k), m => -m.v));
     const varM = ms.map((k, i) => i ? P[i].inv - P[i - 1].inv - comp[i] + vend[i] : null);
-    CH.set('rel1', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Patrimônio líquido', color: 'var(--p0)', vals: P.map(p => p.total) }, { name: 'Saldo em contas', color: 'var(--p3)', vals: P.map(p => p.contas) }, { name: 'Investimentos', color: 'var(--p1)', vals: P.map(p => p.inv) }, { name: 'Obrigações', color: 'var(--p4)', vals: P.map(p => p.div) }] }));
+    CH.set('rel1', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Patrimônio líquido', color: 'var(--hero)', vals: P.map(p => p.total) }, { name: 'Saldo em contas', color: 'var(--p6)', vals: P.map(p => p.contas) }, { name: 'Investimentos', color: 'var(--p2)', vals: P.map(p => p.inv) }, { name: 'Obrigações', color: 'var(--p5)', vals: P.map(p => p.div) }] }));
     rows = [['mês', 'contas', 'investimentos', 'obrigações', 'patrimônio líquido', 'aportes', 'variação de mercado'], ...ms.map((k, i) => [fmes(k), r2(P[i].contas), r2(P[i].inv), r2(P[i].div), r2(P[i].total), apM[i], varM[i] == null ? '' : r2(varM[i])])];
-    body = `<section class="panel">${chart('rel1', CH.get('rel1'), 280)}<div class="legend"><span>${sw(0)}Patrimônio líquido</span><span>${sw(3)}Saldo em contas</span><span>${sw(1)}Investimentos</span><span>${sw(4)}Obrigações</span></div></section>
+    body = `<section class="panel">${chart('rel1', CH.get('rel1'), 280)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Patrimônio líquido</span><span>${sw(6)}Saldo em contas</span><span>${sw(2)}Investimentos</span><span>${sw(5)}Obrigações</span></div></section>
       <p class="note">Patrimônio = contas + investimentos − obrigações. Carteiras e metas não entram, pois apenas agrupam ou dão finalidade a valores já contados nas contas. Aportes aparecem à parte porque movem dinheiro entre contas e investimentos sem criar patrimônio.</p>${relTable(rows)}`;
   } else if (u.tab === 'poup') {
     const R = ms.map(k => receitas(k + '-01', monthEnd(k))), D = ms.map(k => despesas(k + '-01', monthEnd(k))), tx = R.map((r, i) => r ? (r - D[i]) / r * 100 : null);
-    CH.set('rel1', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Taxa de poupança', color: 'var(--p0)', vals: tx }, { name: 'Meta definida', color: 'var(--p1)', vals: ms.map(() => u.metaPoup), dash: true }], fmt: v => num(v, 1) + '%' }));
+    CH.set('rel1', el => lines(el, { labels: ms.map(fmes), series: [{ name: 'Taxa de poupança', color: 'var(--hero)', vals: tx }, { name: 'Meta definida', color: 'var(--cmp)', vals: ms.map(() => u.metaPoup), dash: true }], fmt: v => num(v, 1) + '%' }));
     rows = [['mês', 'receitas', 'despesas', 'resultado', 'taxa de poupança %'], ...ms.map((k, i) => [fmes(k), r2(R[i]), r2(D[i]), r2(R[i] - D[i]), tx[i] == null ? '' : r2(tx[i])])]; params += ` · meta ${u.metaPoup}%`;
     body = `<div class="filters"><label>Meta de poupança (%)<input type="number" name="metaPoup" data-chg="relF" value="${u.metaPoup}" min="0" max="100" step="1"></label></div>
       <div class="callout" style="margin-bottom:14px"><b>Fórmula:</b> taxa de poupança = (receitas − despesas) ÷ receitas. Transferências entre contas próprias, aportes, compras de ativos e pagamentos de fatura não entram, para não distorcer o resultado.</div>
-      <section class="panel">${chart('rel1', CH.get('rel1'), 260)}<div class="legend"><span>${sw(0)}Taxa de poupança</span><span>${sw(1)}Meta de ${u.metaPoup}%</span></div></section>${relTable(rows)}`;
+      <section class="panel">${chart('rel1', CH.get('rel1'), 260)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>Taxa de poupança</span><span><span class="sw" style="background:var(--cmp)"></span>Meta de ${u.metaPoup}%</span></div></section>${relTable(rows)}`;
   } else if (u.tab === 'tend') {
     const f = { receitas: k => receitas(k + '-01', monthEnd(k)), despesas: k => despesas(k + '-01', monthEnd(k)), resultado: k => receitas(k + '-01', monthEnd(k)) - despesas(k + '-01', monthEnd(k)) }[u.metric];
     const v = ms.map(f), mm = v.map((_, i) => i >= 2 ? (v[i] + v[i - 1] + v[i - 2]) / 3 : null);
     const pk = ms.length > 1 ? ms.at(-2) : ms[0], ck = ms.at(-1);
     const varc = CATS.filter(c => c.tipo === 'despesa').map(c => ({ c, d: gastoCat(ck, c.id) - gastoCat(pk, c.id), a: gastoCat(pk, c.id) })).filter(x => Math.abs(x.d) > 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 5);
-    CH.set('rel1', el => lines(el, { labels: ms.map(fmes), series: [{ name: u.metric[0].toUpperCase() + u.metric.slice(1), color: 'var(--p0)', vals: v }, { name: 'Média móvel de 3 meses', color: 'var(--p1)', vals: mm, dash: true }] }));
+    CH.set('rel1', el => lines(el, { labels: ms.map(fmes), series: [{ name: u.metric[0].toUpperCase() + u.metric.slice(1), color: 'var(--hero)', vals: v }, { name: 'Média móvel de 3 meses', color: 'var(--cmp)', vals: mm, dash: true }] }));
     rows = [['mês', u.metric, 'média móvel 3m'], ...ms.map((k, i) => [fmes(k), r2(v[i]), mm[i] == null ? '' : r2(mm[i])])]; params += ' · métrica ' + u.metric;
     body = `<div class="filters"><label>Métrica<select data-chg="relF" name="metric">${['receitas', 'despesas', 'resultado'].map(m => `<option ${u.metric === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>
-      <div class="g2"><section class="panel">${chart('rel1', CH.get('rel1'), 260)}<div class="legend"><span>${sw(0)}${u.metric}</span><span>${sw(1)}Média móvel de 3 meses</span></div></section>
+      <div class="g2"><section class="panel">${chart('rel1', CH.get('rel1'), 260)}<div class="legend"><span><span class="sw" style="background:var(--hero)"></span>${u.metric}</span><span><span class="sw" style="background:var(--cmp)"></span>Média móvel de 3 meses</span></div></section>
       <section class="panel"><h2>Maiores variações: ${fmes(pk)} → ${fmes(ck)}</h2>${varc.map(x => `<div class="li"><span>${sw(x.c.c)}${esc(x.c.nome)}</span><span class="n ${x.d > 0 ? 'down' : 'up'}">${x.d > 0 ? '+' : '−'}${mb(Math.abs(x.d))}${x.a ? ` (${pct(Math.abs(x.d) / x.a, 0)})` : ''}</span></div>`).join('')}
       <p class="note">O mês atual está em andamento (até ${fd(HOJE)}); compare com cautela.</p></section></div>${relTable(rows)}`;
   } else if (u.tab === 'orc') {
     const ks = Object.keys(BUDGETS).sort(), B = ks.map(budgetInfo);
-    CH.set('rel1', el => bars(el, { labels: ks.map(fmes), series: [{ name: 'Planejado', color: 'var(--p9)', vals: B.map(b => b.plan) }, { name: 'Realizado', color: 'var(--p0)', vals: B.map(b => b.gasto) }] }));
+    CH.set('rel1', el => bars(el, { labels: ks.map(fmes), series: [{ name: 'Planejado', color: 'var(--cmp)', vals: B.map(b => b.plan) }, { name: 'Realizado', color: 'var(--hero)', vals: B.map(b => b.gasto) }] }));
     rows = [['mês', 'categoria', 'planejado', 'realizado', 'status'], ...B.flatMap(b => b.rows.map(r => [fmes(b.k), catOf(r.c).nome, r2(r.plan), r2(r.g), r.st]))]; params = 'Todos os orçamentos cadastrados';
-    body = `<section class="panel">${chart('rel1', CH.get('rel1'), 240)}<div class="legend"><span>${sw(9)}Planejado</span><span>${sw(0)}Realizado</span></div></section>
+    body = `<section class="panel">${chart('rel1', CH.get('rel1'), 240)}<div class="legend"><span><span class="sw" style="background:var(--cmp)"></span>Planejado</span><span><span class="sw" style="background:var(--hero)"></span>Realizado</span></div></section>
       <div class="g3 gap">${B.map(b => { const out = b.rows.filter(r => r.st === 'excedido'); return `<section class="panel"><h2>${fmesL(b.k)}</h2><p style="margin:0">${mb(b.gasto)} de ${mb(b.plan)} · ${badge(b.st)}</p><p class="note">${b.rows.length - out.length} categorias dentro do limite, ${out.length} fora</p>${out.map(r => `<div class="li"><span>${esc(catOf(r.c).nome)}</span><span class="n down">${pct(r.p, 0)}</span></div>`).join('')}</section>`; }).join('')}</div>${relTable(rows)}`;
   } else {
     const mk = [...INV_HIST.mercado.slice(0, -1), invTotal()], rd = MONTHS.map(k => sum(INV_MOVS.filter(m => m.tipo === 'rendimento' && m.d.slice(0, 7) === k), m => m.v));
     const cp = MONTHS.map(k => sum(INV_MOVS.filter(m => m.tipo === 'compra' && m.d.slice(0, 7) === k), m => -m.v)), vd = MONTHS.map(k => sum(INV_MOVS.filter(m => m.tipo === 'venda' && m.d.slice(0, 7) === k), m => m.v));
     const vz = MONTHS.map((k, i) => i ? mk[i] - mk[i - 1] - cp[i] + vd[i] : null);
-    CH.set('rel1', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Valor de mercado', color: 'var(--p0)', vals: mk }], zero: false }));
+    CH.set('rel1', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Valor de mercado', color: 'var(--hero)', vals: mk }], zero: false }));
     rows = [['mês', 'valor de mercado', 'compras', 'vendas', 'rendimentos', 'valorização'], ...MONTHS.map((k, i) => [fmes(k), r2(mk[i]), r2(cp[i]), r2(vd[i]), r2(rd[i]), vz[i] == null ? '' : r2(vz[i])])]; params = 'jul a dez/2026 · carteira completa';
     const cls = {}; ASSETS.forEach(a => cls[a.classe] = (cls[a.classe] || 0) + invValue(a)); const tot = invTotal();
     body = `<div class="g2"><section class="panel"><h2>Valor de mercado</h2>${chart('rel1', CH.get('rel1'), 240)}</section><section class="panel"><h2>Distribuição por classe</h2>${Object.entries(cls).sort((a, b) => b[1] - a[1]).map(([c, v], i) => `<div style="margin-bottom:10px"><div class="row sp" style="font-size:14px"><span>${sw(i)}${esc(c)}</span><b class="n">${pct(v / tot, 0)}</b></div><div class="bar"><i style="width:${v / tot * 100}%;background:var(--p${i})"></i></div></div>`).join('')}</section></div>${relTable(rows)}`;
   }
   REL_DATA = { rows, params, gen, titulo: REL_TABS.find(t => t[0] === u.tab)[1] };
   return `<div class="ph"><div><h1>Relatórios</h1><p>Análises a partir dos registros dos módulos. Relatórios não criam nem alteram lançamentos.</p></div><div class="row"><button class="btn" data-act="relCopy">${ic('copy', 18)} Copiar CSV</button><button class="btn" data-act="relShare">Compartilhar resumo</button></div></div>
-  ${tabs('relTab', u.tab, REL_TABS)}
+  ${tabs('relTab', u.tab, [['geral', 'Visão geral'], ...REL_TABS])}
   ${['rxd', 'pat', 'poup', 'tend'].includes(u.tab) ? `<div class="filters"><label>De${mSel('ini')}</label><label>Até${mSel('fim')}</label></div>` : ''}
   <p class="note" style="margin:0 0 14px">Gerado em ${gen} · Parâmetros: ${esc(params)} · Valores em ${SETTINGS.base}</p>${body}`;
 }
@@ -419,7 +286,7 @@ ACT.docOpen = d => {
   drawer('Documento', () => {
     const doc = DOCS.find(x => x.id === d.id), extrato = doc.tipo === 'Extrato', txs = T.filter(t => t.arq === doc.nome);
     const cand = doc.ext ? T.find(t => ACTIVE(t) && Math.abs(-t.v - doc.ext.v) < 0.005 && t.d === doc.ext.d) : null;
-    return `<h3 style="font:400 24px/1.2 var(--fd);margin:0 0 8px;overflow-wrap:anywhere">${esc(doc.nome)}</h3><div class="row" style="margin-bottom:14px">${badge(doc.del ? 'excluído' : doc.st)}<span class="bd mut">${esc(doc.tipo)}</span></div>
+    return `<h3 style="font:600 24px/1.2 var(--fd);letter-spacing:-.025em;margin:0 0 8px;overflow-wrap:anywhere">${esc(doc.nome)}</h3><div class="row" style="margin-bottom:14px">${badge(doc.del ? 'excluído' : doc.st)}<span class="bd mut">${esc(doc.tipo)}</span></div>
     ${doc.data && String(doc.data).startsWith('data:image') ? `<img src="${doc.data}" alt="Pré-visualização de ${esc(doc.nome)}" style="max-width:100%;border-radius:10px;margin-bottom:14px">` : ''}
     <dl class="kv"><dt>Enviado em</dt><dd>${fd(doc.env)}</dd><dt>Período</dt><dd>${esc(doc.per)}</dd><dt>Associado a</dt><dd>${esc(doc.assoc)}</dd><dt>Transações geradas</dt><dd>${txs.length}</dd></dl>
     <h3 class="gap2">Registro de processamento</h3><ul style="margin:0;padding-left:18px">${doc.log.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
@@ -504,7 +371,8 @@ function render() {
   const main = $('#main');
   try { main.innerHTML = window[n[3]](); }
   catch (e) { console.error(e); main.innerHTML = `<div class="errbox"><b>Não foi possível carregar ${esc(n[1])}.</b><p>${esc(e.message)}</p><button class="btn" data-act="retry">Tentar novamente</button></div>`; }
-  drawCharts(); $$('#nav a').forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); badgeUpd();
+  drawCharts(); $$('#nav a, #navmore a').forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $('#navmorebtn').classList.toggle('on', !NAV_MAIN.includes(id)); badgeUpd();
 }
 ACT.retry = () => render();
 function badgeUpd() { const n = notifications(); $('#nbadge').textContent = n.length || ''; if (!$('#npanel').hidden) notifPanel(); }
@@ -516,6 +384,18 @@ function notifPanel() {
 ACT.notif = () => { const p = $('#npanel'); p.hidden = !p.hidden; $('#nbtn').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) notifPanel(); };
 ACT.nGo = d => { const x = $('#npanel')._n[+d.i]; $('#npanel').hidden = true; if (x.tab) UI.tx.tab = x.tab; go(x.go); };
 ACT.menu = () => $('#side').classList.toggle('open');
+/* Menu lateral: módulos essenciais à vista; os demais ficam em "Mais" */
+const NAV_MAIN = ['dashboard', 'transacoes', 'orcamentos', 'metas', 'investimentos'];
+const NAV_SHORT = { transacoes: 'Transações', metas: 'Metas' };
+function navMoreClose() { const m = $('#navmore'); if (m && !m.hidden) { m.hidden = true; $('#navmorebtn').setAttribute('aria-expanded', 'false'); } }
+ACT.navMore = (d, btn) => {
+  const m = $('#navmore'); if (!m.hidden) { navMoreClose(); return; }
+  m.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  if (innerWidth > 900) { m.style.left = (r.right + 14) + 'px'; m.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2)) + 'px'; }
+  else { m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; m.style.top = (r.top - h - 12) + 'px'; }
+  m.querySelector('a').focus();
+};
 ACT.profile = () => { UI.cfg.tab = 'perfil'; go('configuracoes'); };
 ACT.help = () => modal({ title: 'Ajuda e suporte', cancel: 'Fechar', wide: true, body: `<div class="g2"><div><h3>Como os números são calculados</h3><ul style="padding-left:18px;margin:0 0 14px">
   <li>Transferências entre contas próprias não são receita nem despesa.</li><li>Compra no cartão de crédito é despesa na data da compra; o pagamento da fatura não a repete.</li><li>Aporte em investimento é movimentação patrimonial, não consumo.</li><li>Metas e carteiras não aumentam o patrimônio.</li><li>Lançamentos previstos e pendentes ficam fora dos saldos até a confirmação.</li><li>Importações não duplicam lançamentos: o identificador do banco e a conciliação evitam cópias.</li></ul>
@@ -557,8 +437,17 @@ function showResults() {
 ACT.qGo = d => { const r = QR[+d.i]; $('#qres').hidden = true; $('#q').value = ''; r.f(); };
 
 /* Inicialização */
+let enterT; function enter() { const m = $('#main'); m.classList.add('enter'); clearTimeout(enterT); enterT = setTimeout(() => m.classList.remove('enter'), 1600); }
 {
-  $('#nav').innerHTML = NAV.map(([id, l, i]) => `<a href="#${id}">${ic(i)}<span>${esc(l)}</span></a>`).join('');
+  $('#nav').innerHTML = NAV.filter(n => NAV_MAIN.includes(n[0])).map(([id, l, i]) => `<a href="#${id}">${ic(i)}<span>${esc(NAV_SHORT[id] || l)}</span></a>`).join('')
+    + `<button type="button" class="nb" data-act="newImp">${ic('up')}<span>Importar extrato</span></button><i class="nsep" aria-hidden="true"></i>`
+    + `<button type="button" class="nb" id="navmorebtn" data-act="navMore" aria-expanded="false" aria-controls="navmore">${ic('more')}<span>Mais</span></button>`;
+  const nm = document.createElement('nav'); nm.id = 'navmore'; nm.hidden = true; nm.setAttribute('aria-label', 'Mais páginas');
+  nm.innerHTML = NAV.filter(n => !NAV_MAIN.includes(n[0])).map(([id, l, i]) => `<a href="#${id}">${ic(i)}${esc(l)}</a>`).join(''); document.body.append(nm);
+  nm.addEventListener('click', e => { if (e.target.closest('a')) navMoreClose(); });
+  document.addEventListener('click', e => { if (!e.target.closest('#navmore') && !e.target.closest('#navmorebtn')) navMoreClose(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#navmore').hidden) { navMoreClose(); $('#navmorebtn').focus(); } });
+  addEventListener('resize', navMoreClose); addEventListener('scroll', navMoreClose, true);
   $('#menuBtn').innerHTML = ic('menu'); $('#qico').innerHTML = ic('search', 18); $('#nico').innerHTML = ic('bell'); $('#hbtn').innerHTML = ic('help');
   try { const t = localStorage.getItem('fin-tema'); if (t) SETTINGS.tema = t; } catch (e) { }
   applyTheme(); profileUpd();
@@ -574,7 +463,7 @@ ACT.qGo = d => { const r = QR[+d.i]; $('#qres').hidden = true; $('#q').value = '
   document.addEventListener('drop', e => { if (e.target.closest && e.target.closest('#dropz')) { e.preventDefault(); ACT.docUp({}, { files: e.dataTransfer.files }); } });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
   new MutationObserver(() => { if (SETTINGS.tema === 'sistema') { const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches); $('#tbtn').innerHTML = ic(dark ? 'sun' : 'moon'); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  window.addEventListener('hashchange', () => { $('#main').innerHTML = '<div class="skel" aria-busy="true"><i style="width:40%;height:40px"></i><i></i><i></i><i style="height:220px"></i></div>'; setTimeout(() => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }, 120); });
+  window.addEventListener('hashchange', () => { $('#main').innerHTML = '<div class="skel" aria-busy="true"><i style="width:40%;height:40px"></i><i></i><i></i><i style="height:220px"></i></div>'; setTimeout(() => { enter(); render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }, 120); });
   let lw = 0, tmr; const ro = new ResizeObserver(() => { const w = $('#main').clientWidth; if (w === lw) return; lw = w; clearTimeout(tmr); tmr = setTimeout(() => { drawCharts(); if (DR) drawCharts(DR.el); }, 120); }); ro.observe($('#main'));
-  render();
+  enter(); render();
 }

@@ -64,9 +64,9 @@ const WALLETS = [
 ];
 
 const CARDS = [
-  { id: 'c1', nome: 'Aurora Platinum', band: 'Visa', inst: 'Banco Aurora', mod: 'credito', fim: '4821', val: '08/30', liq: 'a1', lim: 12000, fecha: 3, venc: 10, st: 'ativo', alerta: 80, teto: 3500, cor: '#1c1c20' },
+  { id: 'c1', nome: 'Aurora Platinum', band: 'Visa', inst: 'Banco Aurora', mod: 'credito', fim: '4821', val: '08/30', liq: 'a1', lim: 12000, fecha: 3, venc: 10, st: 'ativo', alerta: 80, teto: 3500, cor: '#1d2a30' },
   { id: 'c2', nome: 'Horizonte Gold', band: 'Mastercard', inst: 'Banco Horizonte', mod: 'credito', fim: '7710', val: '03/29', liq: 'a3', lim: 2500, fecha: 20, venc: 27, st: 'ativo', alerta: 80, teto: 1200, cor: '#6b4f8a' },
-  { id: 'c3', nome: 'Aurora Débito', band: 'Visa', inst: 'Banco Aurora', mod: 'debito', fim: '3390', val: '08/30', liq: 'a1', lim: 0, st: 'ativo', alerta: 0, teto: 600, cor: '#3a3a40' },
+  { id: 'c3', nome: 'Aurora Débito', band: 'Visa', inst: 'Banco Aurora', mod: 'debito', fim: '3390', val: '08/30', liq: 'a1', lim: 0, st: 'ativo', alerta: 0, teto: 600, cor: '#0b5d63' },
   { id: 'c4', nome: 'Cartão adicional', band: 'Elo', inst: 'Cooperativa Vale', mod: 'credito', fim: '0057', val: '01/27', liq: 'a7', lim: 1000, fecha: 15, venc: 22, st: 'bloqueado', alerta: 80, teto: 0, cor: '#59636d' },
 ];
 

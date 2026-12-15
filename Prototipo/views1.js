@@ -7,106 +7,6 @@ function periodCtl(u, act, chg) {
 }
 function goTx(f) { Object.assign(UI.tx, TXF0, { tab: 'lanc', lim: 60 }, f); UI.tx.sel.clear(); go('transacoes'); }
 
-function vDash() {
-  const u = UI.dash, P = period(u.per, u.cf, u.ct), ids = u.contas || contasDisp();
-  const R = receitas(P.f, P.to), D = despesas(P.f, P.to), Rp = P.cmp ? receitas(P.pf, P.pt) : null, Dp = P.cmp ? despesas(P.pf, P.pt) : null;
-  const res = R - D, resp = P.cmp ? Rp - Dp : null, tx = R ? res / R : NaN, txp = P.cmp && Rp ? resp / Rp : null;
-  const nw = netWorthAt(P.to), nwp = P.cmp ? netWorthAt(P.pt) : null;
-  const disp = saldoTotal(P.to, ids), dispp = P.cmp ? saldoTotal(P.pt, ids) : null;
-  const inv = P.to >= HOJE ? invTotal() : invAt(P.to), invp = P.cmp ? invAt(P.pt) : null;
-  const h = health();
-  const mR = MONTHS.map(k => receitas(k + '-01', monthEnd(k))), mD = MONTHS.map(k => despesas(k + '-01', monthEnd(k)));
-  const sp = {
-    R: spark(mR), D: spark(mD, 'var(--p1)'), res: spark(mR.map((r, i) => r - mD[i])), tx: spark(mR.map((r, i) => r ? (r - mD[i]) / r : 0)),
-    disp: spark(MONTHS.map(k => saldoTotal(monthEnd(k), ids))), inv: spark([...INV_HIST.mercado.slice(0, -1), invTotal()], 'var(--p3)'),
-  };
-  const cmpTxt = P.cmp ? `Comparado a ${P.plabel}${P.parcial ? ' (dados parciais: histórico desde 1 jul 2026)' : ''}` : 'Sem período anterior equivalente com dados para comparar';
-  const kpi = (l, v, d, s, extra = '') => `<div class="kpi"><span class="l">${l}</span><span class="v">${v}</span><span class="d">${d}</span>${s || ''}${extra}</div>`;
-  const nIds = ids.length, nAll = contasDisp().length;
-  const k = [
-    kpi('Saldo disponível', mb(disp), delta(disp, dispp), sp.disp, `<button class="btn link sm" data-act="dashContas" style="align-self:flex-start;white-space:normal;text-align:left;margin-top:4px">${nIds === nAll ? 'Todas as contas disponíveis' : `${nIds} de ${nAll} contas`} · alterar</button>`),
-    kpi('Receitas do período', mb(R), delta(R, Rp), sp.R),
-    kpi('Despesas do período', mb(D), delta(D, Dp, true), sp.D),
-    kpi('Resultado do período', `<span class="${res >= 0 ? '' : 'down'}">${mb(res)}</span>`, delta(res, resp), sp.res),
-    kpi('Taxa de poupança', pct(tx), txp == null ? '<span class="mut">sem dados para comparar</span>' : delta(tx * 100, txp * 100, false, v => num(v, 1) + ' p.p.', false), sp.tx),
-    kpi('Investimentos a mercado', mb(inv), invp == null ? '<span class="mut">sem dados para comparar</span>' : delta(inv, invp), sp.inv),
-    `<button class="kpi" data-act="health"><span class="l">Saúde financeira</span><span class="v">${h.score}<span class="mut" style="font-size:15px"> /100 · ${h.label}</span></span><span class="d">4 critérios, ${h.base}</span>${bar(h.score / 100, h.score >= 75 ? '' : h.score >= 50 ? 'warn' : 'err')}<span class="d" style="margin-top:6px;color:var(--acc)">Ver critérios</span></button>`,
-  ];
-  const cf = cashflow(P.f, P.to, P.bucket);
-  CH.set('cf', el => bars(el, {
-    labels: cf.ks.map(x => bucketLabel(x, P.bucket)), series: [{ name: 'Entradas', color: 'var(--p0)', vals: cf.ent }, { name: 'Saídas', color: 'var(--p1)', vals: cf.sai }],
-    tips: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); const top = T.filter(t => ACTIVE(t) && t.conta && t.d >= a && t.d <= b && !OWN.includes(t.tipo)).sort((x, y) => Math.abs(tv(y)) - Math.abs(tv(x))).slice(0, 3); return `${bucketLabel(cf.ks[i], P.bucket)}\nEntradas: ${mb(cf.ent[i])}\nSaídas: ${mb(cf.sai[i])}${top.length ? '\n— ' + top.map(t => `${t.desc}: ${money(t.v, t.m)}`).join('\n— ') : ''}\nClique para ver as transações`; },
-    onClick: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); goTx({ de: a, ate: b }); },
-  }));
-  const mode = u.cat, rows = {};
-  for (const t of txIn(P.f, P.to, mode === 'despesa' ? isDesp : t => t.tipo === 'receita')) rows[t.cat] = (rows[t.cat] || 0) + (mode === 'despesa' ? -tv(t) : tv(t));
-  const cats = Object.entries(rows).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]), ctot = sum(cats, x => x[1]);
-  CH.set('catd', el => donut(el, { items: cats.map(([c, v]) => ({ label: catOf(c).nome, v, color: `var(--p${catOf(c).c})` })), onClick: i => goTx({ cat: cats[i][0], de: P.f, ate: P.to }) }));
-  const obl = obligations().filter(o => ['vencida', 'a vencer', 'parcialmente paga'].includes(o.st)).slice(0, 5);
-  const bi = budgetInfo(HOJE.slice(0, 7)), orcs = bi ? bi.rows.filter(r => r.p >= bi.b.alertas[0] / 100).sort((a, b) => b.p - a.p) : [];
-  const goals = GOALS.filter(g => !g.arq).map(g => [g, goalInfo(g)]);
-  const recent = T.filter(t => t.d <= HOJE).sort((a, b) => b.d.localeCompare(a.d) || b.id.localeCompare(a.id)).slice(0, 8);
-  const ctot2 = nw.contas + nw.inv;
-  return `
-  <div class="ph"><div><h1>Dashboard</h1><p>${esc(P.label)} · ${esc(cmpTxt)}</p></div>${periodCtl(u, 'dper', 'dcust')}</div>
-  <div class="row" style="margin-bottom:18px">
-    <button class="btn pri" data-act="newTx">${ic('plus', 18)} Adicionar transação</button>
-    <button class="btn" data-act="newTrf">${ic('swap', 18)} Transferir entre contas</button>
-    <button class="btn" data-act="newImp">${ic('up', 18)} Importar extrato</button>
-    <button class="btn" data-act="newBill">${ic('pagar', 18)} Conta a pagar</button>
-    <button class="btn" data-act="newGoal">${ic('metas', 18)} Criar meta</button>
-    <button class="btn" data-act="nav" data-v="relatorios">${ic('rel', 18)} Relatórios</button>
-  </div>
-  <section class="hero">
-    <div class="nw">
-      <span class="l">Patrimônio financeiro líquido em ${fd(P.to)}</span>
-      <span class="big">${mb(nw.total)}</span>
-      <span style="font-size:14px">${nwp ? delta(nw.total, nwp.total) + ` em relação a ${fd(P.pt)}` : 'Sem dados do período anterior para comparar'}</span>
-      <div class="comp">
-        <div class="r"><span>Saldo em contas</span><b>${mb(nw.contas)}</b>${bar(nw.contas / ctot2, 'x')}</div>
-        <div class="r"><span>Investimentos a mercado</span><b>${mb(nw.inv)}</b>${bar(nw.inv / ctot2, 'x')}</div>
-        <div class="r"><span>Faturas e parcelas a pagar</span><b>− ${mb(nw.div)}</b>${bar(nw.div / ctot2, 'x')}</div>
-      </div>
-      <details><summary>Como o patrimônio é calculado</summary><p style="margin:6px 0 0">Soma o saldo de todas as contas ativas e o valor de mercado das posições, e subtrai faturas em aberto e parcelas futuras de cartões. Metas e carteiras não somam valor: só indicam a finalidade de um dinheiro já contado. Valores em dólar convertidos a ${num(FX.USD)} BRL/USD (${esc(FXINFO.fonte)}, ${fd(FXINFO.data)}).</p></details>
-    </div>
-    <div class="panel">
-      <header><h2>Fluxo de caixa consolidado</h2><div class="legend" style="margin:0"><span>${sw(0)}Entradas</span><span>${sw(1)}Saídas</span></div></header>
-      ${cf.ks.length ? chart('cf', CH.get('cf'), 230) : empty('Sem movimentações no período')}
-      <div class="aux"><div>Saldo inicial<b>${mb(cf.ini)}</b></div><div>Entradas<b class="up">${mb(sum(cf.ent))}</b></div><div>Saídas<b class="down">${mb(sum(cf.sai))}</b></div><div>Saldo final<b>${mb(cf.fim)}</b></div></div>
-      <p class="note" style="margin:10px 0 0">Movimentação das contas por ${P.bucket}. ${mb(cf.trf)} em transferências e aportes entre contas próprias ficaram fora de entradas e saídas. Compras no crédito entram quando a fatura é paga.</p>
-    </div>
-  </section>
-  <div class="kpis gap">${k.join('')}</div>
-  <div class="g2 gap">
-    <section class="panel">
-      <header><h2>${mode === 'despesa' ? 'Despesas' : 'Receitas'} por categoria</h2>${seg('dcat', mode, [['despesa', 'Despesas'], ['receita', 'Receitas']])}</header>
-      ${cats.length ? `<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:center">${chart('catd', CH.get('catd'), 210)}
-      <div class="list">${cats.slice(0, 8).map(([c, v]) => `<button class="li" data-act="goCat" data-c="${c}"><span class="t">${sw(catOf(c).c)}${esc(catOf(c).nome)}</span><span class="n">${mb(v)} <span class="mut">${pct(v / ctot, 0)}</span></span></button>`).join('')}</div></div>` : empty('Nada registrado no período', 'Ajuste o período ou adicione transações.')}
-    </section>
-    <div style="display:grid;gap:16px;align-content:start">
-      <section class="panel"><header><h2>Contas a vencer</h2><button class="btn link sm" data-act="nav" data-v="pagar">Ver todas</button></header>
-        ${obl.length ? `<div class="list">${obl.map(o => `<button class="li" data-act="nav" data-v="pagar"><span><span class="t">${esc(o.nome)}</span><br><span class="s">${fd(o.venc)} · ${esc(accOf(o.conta)?.nome || '')}</span></span><span class="n">${mb(o.rest)}<br>${badge(o.st)}</span></button>`).join('')}</div>` : empty('Nenhum vencimento próximo')}
-      </section>
-      <section class="panel"><header><h2>Orçamentos de ${MESL[+HOJE.slice(5, 7) - 1]} em alerta</h2><button class="btn link sm" data-act="nav" data-v="orcamentos">Abrir</button></header>
-        ${orcs.length ? orcs.map(r => `<div style="margin-bottom:12px"><div class="row sp" style="font-size:14px"><span>${sw(catOf(r.c).c)}${esc(catOf(r.c).nome)}</span><span class="n">${mb(r.g)} de ${mb(r.plan)} · <b class="${r.st === 'excedido' ? 'down' : 'warnc'}">${pct(r.p, 0)}</b></span></div>${bar(r.p)}</div>`).join('') : empty('Todas as categorias dentro do limite')}
-      </section>
-    </div>
-  </div>
-  <div class="g2 gap">
-    <section class="panel"><header><h2>Transações recentes</h2><button class="btn link sm" data-act="nav" data-v="transacoes">Ver todas</button></header>
-      <div class="tbl"><table class="stack"><thead><tr><th>Descrição</th><th>Categoria</th><th>Conta ou cartão</th><th>Data</th><th class="n">Valor</th><th>Status</th></tr></thead><tbody>
-      ${recent.map(t => `<tr class="click" data-act="txOpen" data-id="${t.id}"><td>${esc(t.desc)}</td><td>${esc(catOf(t.cat).nome)}</td><td>${esc(srcName(t))}</td><td>${fdm(t.d)}</td><td class="n ${t.v > 0 ? 'up' : ''}">${money(t.v, t.m)}</td><td>${badge(t.st)}</td></tr>`).join('')}</tbody></table></div>
-    </section>
-    <div style="display:grid;gap:16px;align-content:start">
-      <section class="panel"><header><h2>Metas</h2><button class="btn link sm" data-act="nav" data-v="metas">Abrir</button></header>
-        ${goals.map(([g, i]) => `<div style="margin-bottom:12px"><div class="row sp" style="font-size:14px"><span>${esc(g.nome)} ${badge(i.st)}</span><span class="n">${mb(i.res)} de ${mb(g.alvo)}</span></div>${bar(i.p, i.st === 'em risco' || i.st === 'atrasada' ? 'warn' : 'x')}</div>`).join('')}
-      </section>
-      <section class="panel"><header><h2>Atividades recentes</h2><button class="btn link sm" data-act="cfgTab" data-v="seg">Registro completo</button></header>
-        <div class="list">${AUDIT.slice(0, 6).map(a => `<div class="li"><span><span class="t">${esc(a.a)}</span><br><span class="s">${esc(a.r)}</span></span><span class="s n">${fdm(a.d)} ${a.h}</span></div>`).join('')}</div>
-      </section>
-    </div>
-  </div>`;
-}
 function srcName(t) { const c = t.cartao && cardOf(t.cartao), a = t.conta && accOf(t.conta); return c && c.mod === 'credito' ? `${c.nome} ••${c.fim}` : c ? `${a ? a.nome : ''} (débito ••${c.fim})` : a ? a.nome : '—'; }
 ACT.dper = d => { UI.dash.per = d.v; render(); };
 ACT.dcust = (d, el) => { UI.dash[el.name] = el.value; render(); };
@@ -127,43 +27,6 @@ ACT.dashContas = () => {
 };
 
 /* ================= CONTAS E CARTEIRAS ================= */
-function vContas() {
-  const u = UI.contas;
-  const list = ACCOUNTS.filter(a => (!u.inst || a.inst === u.inst) && (!u.tipo || a.tipo === u.tipo) && (!u.m || a.m === u.m) && (!u.st || a.st === u.st));
-  const ativos = ACCOUNTS.filter(a => a.st !== 'arquivada'), tot = saldoTotal(), k = HOJE.slice(0, 7);
-  const flow = id => { let e = 0, s = 0; for (const t of txIn(k + '-01', HOJE, t => t.conta === id)) t.v > 0 ? e += t.v : s -= t.v; return [e, s]; };
-  CH.set('accev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Saldo consolidado', color: 'var(--p0)', vals: MONTHS.map(m => saldoTotal(monthEnd(m) > HOJE ? HOJE : monthEnd(m))) }], zero: false }));
-  const insts = [...new Set(ACCOUNTS.map(a => a.inst))];
-  const multi = {}; WALLETS.forEach(w => w.contas.forEach(c => multi[c] = (multi[c] || 0) + 1));
-  return `
-  <div class="ph"><div><h1>Contas e carteiras</h1><p>Saldo consolidado de ${mb(tot)} em ${ativos.length} contas ativas.</p></div>
-    <div class="row"><button class="btn pri" data-act="accEdit">${ic('plus', 18)} Nova conta</button><button class="btn" data-act="newTrf">${ic('swap', 18)} Transferir</button><button class="btn" data-act="newImp">${ic('up', 18)} Importar extrato</button></div></div>
-  <div class="g2">
-    <section class="panel"><header><h2>Saldo por conta</h2><span class="note">em ${SETTINGS.base}</span></header>
-      ${ativos.map(a => { const v = conv(saldo(a.id), a.m); return `<div style="margin-bottom:12px"><div class="row sp" style="font-size:14px"><span>${esc(a.nome)} <span class="mut">· ${esc(a.inst)}</span></span><span class="n"><b>${mb(v)}</b>${a.m !== SETTINGS.base ? ` <span class="mut">(${money(saldo(a.id), a.m)})</span>` : ''}</span></div>${bar(v / tot, 'x')}</div>`; }).join('')}
-      <p class="note" style="margin:4px 0 0">Conversão a ${num(FX.USD)} BRL/USD · ${esc(FXINFO.fonte)} · ${fd(FXINFO.data)}. Limites de cartão não entram no saldo.</p>
-    </section>
-    <section class="panel"><header><h2>Evolução do saldo consolidado</h2><span class="note">fim de cada mês</span></header>${chart('accev', CH.get('accev'), 250)}</section>
-  </div>
-  <section class="gap2">
-    <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">Contas</h2></div>
-    <div class="filters">
-      <label>Instituição<select data-chg="accF" name="inst"><option value="">Todas</option>${insts.map(i => `<option ${u.inst === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></label>
-      <label>Tipo<select data-chg="accF" name="tipo"><option value="">Todos</option>${Object.entries(ACC_TIPOS).map(([v, l]) => `<option value="${v}" ${u.tipo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label>Moeda<select data-chg="accF" name="m"><option value="">Todas</option>${['BRL', 'USD', 'EUR'].map(m => `<option ${u.m === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-      <label>Status<select data-chg="accF" name="st"><option value="">Todos</option>${['ativa', 'inativa', 'arquivada'].map(m => `<option ${u.st === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-    </div>
-    ${list.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Conta</th><th>Tipo</th><th>Moeda</th><th class="n">Saldo atual</th><th class="n">Entradas no mês</th><th class="n">Saídas no mês</th><th>Status</th></tr></thead><tbody>
-    ${list.map(a => { const [e, s] = flow(a.id); return `<tr class="click" data-act="accOpen" data-id="${a.id}"><td><b>${esc(a.nome)}</b><span class="sub">${esc(a.inst)}${a.ident ? ' · ' + esc(a.ident) : ''}</span></td><td>${ACC_TIPOS[a.tipo]}</td><td>${a.m}</td><td class="n"><b>${money(saldo(a.id), a.m)}</b></td><td class="n up">${money(e, a.m)}</td><td class="n">${money(s, a.m)}</td><td>${badge(a.st)}</td></tr>`; }).join('')}</tbody></table></div>` : empty('Nenhuma conta com esses filtros', 'Limpe os filtros para ver todas.')}
-  </section>
-  <section class="gap2">
-    <div class="row sp" style="margin-bottom:6px"><h2 style="margin:0">Carteiras</h2><button class="btn" data-act="walletEdit">${ic('plus', 18)} Nova carteira</button></div>
-    <p class="note" style="margin:0 0 12px">Carteiras agrupam contas para organização. O saldo vem das contas associadas e nunca é somado de novo ao patrimônio.</p>
-    <div class="g3">${WALLETS.map(w => { const v = sum(w.contas, c => conv(saldo(c), accOf(c).m)); return `<button class="panel" style="text-align:left;border:0;cursor:pointer;display:flex;flex-direction:column;gap:6px" data-act="walletEdit" data-id="${w.id}">
-      <span class="row" style="font-weight:600">${sw(w.c)}${esc(w.nome)}</span><span class="note">${esc(w.desc)}</span><span style="font:600 22px/1.2 var(--f)">${mb(v)}</span>
-      <span class="chips">${w.contas.map(c => `<span class="chipx">${esc(accOf(c).nome)}${multi[c] > 1 ? ' · em ' + multi[c] + ' carteiras' : ''}</span>`).join('')}</span></button>`; }).join('')}</div>
-  </section>`;
-}
 ACT.accF = (d, el) => { UI.contas[el.name] = el.value; render(); };
 ACT.accOpen = d => accDrawer(d.id);
 function accDrawer(id) {
@@ -172,7 +35,7 @@ function accDrawer(id) {
     const s = saldo(a.id), al = alocado(a.id);
     const L = T.filter(t => t.conta === a.id && t.st !== 'previsto').sort((x, y) => x.d.localeCompare(y.d) || x.id.localeCompare(y.id));
     let run = a.si; const rows = L.map(t => { if (ACTIVE(t)) run += t.v; return { t, run: r2(run) }; }).reverse().slice(0, 25);
-    CH.set('accd', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Saldo', color: 'var(--p0)', vals: MONTHS.map(m => saldo(a.id, monthEnd(m) > HOJE ? HOJE : monthEnd(m))) }], fmt: v => money(v, a.m), zero: false }));
+    CH.set('accd', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Saldo', color: 'var(--hero)', vals: MONTHS.map(m => saldo(a.id, monthEnd(m) > HOJE ? HOJE : monthEnd(m))) }], fmt: v => money(v, a.m), zero: false }));
     return `<div class="big">${money(s, a.m)}</div>${a.m !== SETTINGS.base ? `<p class="note">${mb(conv(s, a.m))} a ${num(FX[a.m])} BRL/${a.m} (${fd(FXINFO.data)})</p>` : ''}
     <div class="row" style="margin:14px 0 18px"><button class="btn sm" data-act="accEdit" data-id="${a.id}">Editar</button><button class="btn sm" data-act="accAdj" data-id="${a.id}">Ajustar saldo</button><button class="btn sm" data-act="newTrf" data-de="${a.id}">Transferir</button><button class="btn sm" data-act="newImp" data-conta="${a.id}">Importar extrato</button><button class="btn sm" data-act="accTx" data-id="${a.id}">Todas as transações</button><button class="btn sm ${a.st === 'arquivada' ? '' : 'danger'}" data-act="accArch" data-id="${a.id}">${a.st === 'arquivada' ? 'Reativar' : 'Arquivar'}</button></div>
     <dl class="kv"><dt>Instituição</dt><dd>${esc(a.inst)}</dd><dt>Tipo</dt><dd>${ACC_TIPOS[a.tipo]}</dd><dt>Moeda</dt><dd>${a.m}</dd><dt>Identificador</dt><dd>${esc(a.ident || '—')}</dd>
@@ -249,50 +112,6 @@ ACT.newTrf = d => {
 };
 
 /* ================= CARTÕES ================= */
-function vCartoes() {
-  const u = UI.cartoes, c = cardOf(u.sel) || CARDS[0];
-  return `<div class="ph"><div><h1>Cartões</h1><p>Instrumentos de pagamento, limites e faturas. Cartões não têm saldo próprio.</p></div><div class="row"><button class="btn pri" data-act="cardEdit">${ic('plus', 18)} Novo cartão</button></div></div>
-  <div class="ccards">${CARDS.map(x => `<button class="ccard" style="--cc:${x.cor}" data-act="cardSel" data-id="${x.id}" aria-pressed="${x.id === c.id}" aria-label="${esc(x.nome)}, final ${x.fim}">
-    <span class="top"><span>${esc(x.nome)}<br><span style="font-weight:400;opacity:.85">${esc(x.inst)}</span></span><span class="band">${esc(x.band)}</span></span><span class="chip"></span>
-    <span class="num">•••• •••• •••• ${x.fim}</span><span class="bot"><span>${x.mod === 'credito' ? 'Crédito' : 'Débito'} · validade ${x.val}</span><span class="stt">${x.st}</span></span></button>`).join('')}</div>
-  <p class="note" style="margin:10px 0 24px">Só os quatro últimos dígitos são guardados. CVV e número completo nunca são solicitados nem exibidos.</p>
-  ${c.mod === 'credito' ? creditDetail(c) : debitDetail(c)}`;
-}
-function creditDetail(c) {
-  const fs = invoices(c), u = used(c), disp = c.lim - u, p = c.lim ? u / c.lim : 0, k = HOJE.slice(0, 7);
-  const atual = [...fs].reverse().find(f => f.st === 'aberta'), sel = fs.find(f => f.k === UI.cartoes.fat) || atual || fs[0];
-  const gastoMes = -sum(T.filter(t => t.cartao === c.id && t.d.slice(0, 7) === k && t.st !== 'cancelado' && isDesp(t)), t => t.v);
-  const itens = sel ? sel.itens.filter(t => !UI.cartoes.cat || t.cat === UI.cartoes.cat).sort((a, b) => b.d.localeCompare(a.d)) : [];
-  const alerts = [];
-  if (p >= c.alerta / 100) alerts.push(['warn', `Uso do limite em ${pct(p, 0)} — acima do alerta de ${c.alerta}%.`]);
-  if (c.teto && gastoMes > c.teto * 0.8) alerts.push([gastoMes > c.teto ? 'err' : 'warn', `Compras do mês: ${mb(gastoMes)} de um teto planejado de ${mb(c.teto)}.`]);
-  for (const f of fs) if (['fechada', 'vencida', 'parcialmente paga'].includes(f.st)) alerts.push([f.st === 'vencida' ? 'err' : 'warn', `Fatura de ${fmes(f.k)} ${f.st}: ${mb(f.rest)} com vencimento em ${fd(f.venc)}.`]);
-  if (atual && dDiff(HOJE, atual.venc) <= 20) alerts.push(['', `Fatura atual fecha em ${fd(atual.fech)} e vence em ${fd(atual.venc)}.`]);
-  if (c.st !== 'ativo') alerts.unshift(['err', `Cartão ${c.st}: novas compras não podem ser registradas.`]);
-  return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0;font:400 28px/1.1 var(--fd)">${esc(c.nome)} ••${c.fim}</h2>
-    <div class="row"><button class="btn pri" data-act="cardBuy" data-id="${c.id}" ${c.st !== 'ativo' ? 'disabled' : ''}>${ic('plus', 18)} Nova compra</button><button class="btn" data-act="cardPay" data-id="${c.id}">Pagar fatura</button><button class="btn" data-act="cardCfg" data-id="${c.id}">Limites e alertas</button><button class="btn" data-act="cardEdit" data-id="${c.id}">Editar</button></div></div>
-  <div class="kpis"><div class="kpi"><span class="l">Limite total</span><span class="v">${mb(c.lim)}</span></div><div class="kpi"><span class="l">Comprometido</span><span class="v">${mb(u)}</span><span class="d">faturas em aberto e parcelas futuras</span></div>
-    <div class="kpi"><span class="l">Disponível</span><span class="v ${disp < c.lim * 0.2 ? 'warnc' : ''}">${mb(disp)}</span></div><div class="kpi"><span class="l">Fatura atual (parcial)</span><span class="v">${atual ? mb(atual.total) : '—'}</span><span class="d">${atual ? `fecha ${fdm(atual.fech)} · vence ${fdm(atual.venc)}` : ''}</span></div>
-    <div class="kpi"><span class="l">Compras no mês × teto planejado</span><span class="v">${mb(gastoMes)}</span><span class="d">${c.teto ? 'de ' + mb(c.teto) : 'sem teto definido'}</span>${c.teto ? bar(gastoMes / c.teto) : ''}</div></div>
-  <div class="panel gap"><div class="row sp" style="font-size:14px;margin-bottom:6px"><span>Comprometimento do limite</span><b>${pct(p, 0)}</b></div><div class="bar lg">${`<i class="${p >= 1 ? 'err' : p >= c.alerta / 100 ? 'warn' : ''}" style="width:${Math.min(100, p * 100)}%"></i>`}<span class="mk" style="left:${c.alerta}%" title="Alerta em ${c.alerta}%"></span></div><p class="note" style="margin:6px 0 0">Marcador no alerta configurado em ${c.alerta}%.</p></div>
-  ${alerts.length ? `<div style="display:grid;gap:8px" class="gap">${alerts.map(([t, m]) => `<div class="callout ${t}">${esc(m)}</div>`).join('')}</div>` : ''}
-  <div class="g2 gap2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
-    <section><h2>Faturas</h2>${fs.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Fatura</th><th>Fecha</th><th>Vence</th><th class="n">Valor</th><th class="n">Pago</th><th>Status</th></tr></thead><tbody>
-      ${fs.map(f => `<tr class="click ${sel && f.k === sel.k ? 'sel' : ''}" data-act="fatSel" data-k="${f.k}"><td><b>${fmesL(f.k)}</b>${f.itens.every(t => t.st === 'previsto') ? '<span class="sub">só parcelas futuras</span>' : ''}</td><td>${fdm(f.fech)}</td><td>${fdm(f.venc)}</td><td class="n">${mb(f.total)}</td><td class="n">${mb(f.pago)}</td><td>${badge(f.st)}</td></tr>`).join('')}</tbody></table></div>` : empty('Nenhuma fatura')}</section>
-    <section><div class="row sp"><h2 style="margin:0">${sel ? 'Compras da fatura de ' + fmesL(sel.k) : 'Compras'}</h2><label style="flex:0 1 200px"><span class="note">Categoria</span><select data-chg="fatCat"><option value="">Todas</option>${catOpts('despesa').map(([v, l]) => `<option value="${v}" ${UI.cartoes.cat === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
-      ${itens.length ? `<div class="tbl gap"><table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="n">Valor</th><th></th></tr></thead><tbody>
-      ${itens.map(t => `<tr class="click ${t.st === 'cancelado' ? 'canc' : ''}" data-act="txOpen" data-id="${t.id}"><td>${fdm(t.d)}</td><td><span class="ds">${esc(t.desc)}</span>${t.parc ? `<span class="sub">parcela ${t.parc}${t.st === 'previsto' ? ' · prevista' : ''}</span>` : ''}${t.estornado ? '<span class="sub">estornada</span>' : ''}</td><td>${esc(catOf(t.cat).nome)}</td><td class="n ${t.v > 0 ? 'up' : ''}">${mb(t.v)}</td><td>${t.tipo === 'despesa' && !t.estornado && ACTIVE(t) && !t.parc ? `<button class="btn sm" data-act="estorno" data-id="${t.id}">Estornar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-      <p class="note">Total da fatura: ${mb(sel.total)}. O pagamento liquida a fatura e não repete as compras como despesas.</p>` : empty('Nenhuma compra nesta fatura')}</section>
-  </div>`;
-}
-function debitDetail(c) {
-  const a = accOf(c.liq), k = HOJE.slice(0, 7), L = T.filter(t => t.cartao === c.id).sort((x, y) => y.d.localeCompare(x.d)), g = -sum(L.filter(t => t.d.slice(0, 7) === k && ACTIVE(t)), t => t.v);
-  return `<div class="row sp" style="margin-bottom:14px"><h2 style="margin:0;font:400 28px/1.1 var(--fd)">${esc(c.nome)} ••${c.fim}</h2><div class="row"><button class="btn pri" data-act="cardBuy" data-id="${c.id}">${ic('plus', 18)} Nova compra</button><button class="btn" data-act="cardCfg" data-id="${c.id}">Teto de gastos</button><button class="btn" data-act="cardEdit" data-id="${c.id}">Editar</button></div></div>
-  <div class="kpis"><div class="kpi"><span class="l">Conta de liquidação</span><span class="v" style="font-size:18px">${esc(a.nome)}</span><span class="d">Saldo da conta: ${money(saldo(a.id), a.m)}</span></div>
-  <div class="kpi"><span class="l">Gasto no mês com o cartão</span><span class="v">${mb(g)}</span><span class="d">${c.teto ? 'teto de planejamento ' + mb(c.teto) : 'sem teto'}</span>${c.teto ? bar(g / c.teto) : ''}</div></div>
-  <div class="callout gap">Compras no débito saem direto de ${esc(a.nome)}. O teto é uma ferramenta de planejamento, não crédito adicional, e o cartão não mantém saldo próprio.</div>
-  <h2 class="gap2">Compras recentes</h2>${L.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="n">Valor</th><th>Status</th></tr></thead><tbody>${L.slice(0, 20).map(t => `<tr class="click" data-act="txOpen" data-id="${t.id}"><td>${fdm(t.d)}</td><td>${esc(t.desc)}</td><td>${esc(catOf(t.cat).nome)}</td><td class="n">${mb(t.v)}</td><td>${badge(t.st)}</td></tr>`).join('')}</tbody></table></div>` : empty('Sem compras')}`;
-}
 ACT.cardSel = d => { UI.cartoes.sel = d.id; UI.cartoes.fat = null; UI.cartoes.cat = ''; render(); };
 ACT.fatSel = d => { UI.cartoes.fat = d.k; render(); };
 ACT.fatCat = (d, el) => { UI.cartoes.cat = el.value; render(); };
@@ -401,7 +220,7 @@ function txDrawer(id) {
     const mesc = T.find(x => x.merged === t.id), vinc = t.merged && T.find(x => x.id === t.merged);
     const link = x => `<button class="btn link sm" data-act="txOpen" data-id="${x.id}">${esc(x.desc)} · ${fd(x.d)} · ${money(x.v, x.m)}</button>`;
     const rule = txRule(t);
-    return `<h3 style="font:400 26px/1.15 var(--fd);margin:0 0 6px">${esc(t.desc)}</h3><div class="big ${t.v > 0 ? 'up' : ''}" style="font-size:38px">${money(t.v, t.m)}</div>
+    return `<h3 style="font:600 26px/1.15 var(--fd);letter-spacing:-.025em;margin:0 0 6px">${esc(t.desc)}</h3><div class="big ${t.v > 0 ? 'up' : ''}" style="font-size:38px">${money(t.v, t.m)}</div>
     ${t.m !== SETTINGS.base ? `<p class="note">${mb(tv(t))} em ${SETTINGS.base}, cotação ${num(FX[t.m] / FX[SETTINGS.base], 4)} (${esc(FXINFO.fonte)}, ${fd(FXINFO.data)}). O valor original é preservado.</p>` : ''}
     <div class="row" style="margin:10px 0 16px">${badge(t.st)} <span class="bd mut">${TIPOS[t.tipo]}</span> <span class="bd mut">${ORIG[t.og]}</span></div>
     ${rule ? `<div class="callout" style="margin-bottom:16px">${esc(rule)}</div>` : ''}

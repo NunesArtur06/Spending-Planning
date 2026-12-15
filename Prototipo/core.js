@@ -218,6 +218,8 @@ const ICONS = {
   help: 'M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19zM9.2 9.2a2.9 2.9 0 0 1 5.6.9c0 1.9-2.8 2.6-2.8 2.6M12 16.8v.1', moon: 'M20.5 14A8.5 8.5 0 1 1 10 3.5a6.6 6.6 0 0 0 10.5 10.5z',
   sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4', menu: 'M3 6h18M3 12h18M3 18h18', x: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', swap: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5', left: 'M15 18l-6-6 6-6', right: 'M9 18l6-6-6-6', copy: 'M8 8h12v12H8zM4 16V4h12',
+  shield: 'M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z', plane: 'M21 4 3 11l7 2.5L12.5 21zM10 13.5 21 4', home: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5',
+  book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5', nfc: 'M8 9a4.5 4.5 0 0 1 0 6M11.5 6.5a8 8 0 0 1 0 11M15 4a11.5 11.5 0 0 1 0 16', go: 'M7 17 17 7M8.5 7H17v8.5', more: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const NAV = [['dashboard', 'Dashboard', 'dash', 'vDash'], ['contas', 'Contas e carteiras', 'contas', 'vContas'], ['cartoes', 'Cartões', 'cartoes', 'vCartoes'], ['transacoes', 'Transações e extratos', 'tx', 'vTx'], ['metas', 'Metas financeiras', 'metas', 'vMetas'], ['orcamentos', 'Orçamentos', 'orc', 'vOrc'], ['investimentos', 'Investimentos', 'inv', 'vInv'], ['pagar', 'Contas a pagar', 'pagar', 'vPagar'], ['relatorios', 'Relatórios', 'rel', 'vRel'], ['documentos', 'Documentos', 'docs', 'vDocs'], ['configuracoes', 'Configurações', 'cfg', 'vCfg']];
@@ -285,7 +287,7 @@ function drawCharts(root = document) { for (const [id, fn] of CH) { const el = r
 function niceMax(v) { if (v <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; }
 function axes(W, H, pl, pt, pb, lo, hi, fmt = compact) {
   let s = ''; const ih = H - pt - pb;
-  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = pt + ih - ih * i / 4; s += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--rule)"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end">${esc(fmt(v))}</text>`; }
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = pt + ih - ih * i / 4; s += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--rule2)" stroke-dasharray="3 5"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end">${esc(fmt(v))}</text>`; }
   return s;
 }
 function xlabels(labels, x0, gw, y, W) { const step = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(W / 64)))); return labels.map((l, i) => i % step ? '' : `<text x="${x0 + gw * i + gw / 2}" y="${y}" text-anchor="middle">${esc(l)}</text>`).join(''); }
@@ -297,40 +299,11 @@ function bars(el, { labels, series, fmt = mb, onClick, tips }) {
     const x0 = pl + gw * i + (gw - bw * series.length) / 2;
     const tip = tips ? tips(i) : `${l}\n` + series.map(se => `${se.name}: ${fmt(se.vals[i])}`).join('\n');
     s += `<rect x="${pl + gw * i}" y="${pt}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(tip)}" data-i="${i}" tabindex="0" aria-label="${esc(tip)}"/>`;
-    series.forEach((se, j) => { const v = Math.max(0, se.vals[i]), h = ih * v / hi; s += `<rect x="${x0 + j * bw}" y="${pt + ih - h}" width="${Math.max(1, bw - 2)}" height="${h}" rx="2" fill="${se.color}" pointer-events="none"/>`; });
+    series.forEach((se, j) => { const v = Math.max(0, se.vals[i]), h = ih * v / hi; s += `<rect x="${x0 + j * bw}" y="${pt + ih - h}" width="${Math.max(1, bw - 2)}" height="${h}" rx="${Math.min(6, Math.max(1, bw - 2) / 2)}" fill="${se.color}" pointer-events="none"/>`; });
   });
   s += xlabels(labels, pl, gw, H - 6, iw) + '</svg>';
   el.innerHTML = s; el.onclick = onClick ? e => { const r = e.target.closest('[data-i]'); if (r) onClick(+r.dataset.i); } : null;
   el.onkeydown = onClick ? e => { const r = e.target.closest('[data-i]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(+r.dataset.i); } } : null;
-}
-function lines(el, { labels, series, fmt = mb, zero = true }) {
-  const W = el.clientWidth, H = el.clientHeight, pl = 56, pt = 10, pb = 24, iw = W - pl - 8, ih = H - pt - pb;
-  const all = series.flatMap(s => s.vals).filter(v => v != null); let lo = zero ? Math.min(0, ...all) : Math.min(...all), hi = Math.max(...all);
-  if (!zero) { const pad0 = (hi - lo) * 0.15 || 1; lo = Math.max(0, lo - pad0); }
-  hi = lo + niceMax(hi - lo || 1); const n = labels.length, gw = iw / n;
-  const X = i => pl + gw * i + gw / 2, Y = v => pt + ih - ih * (v - lo) / (hi - lo);
-  let s = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(series.map(x => x.name).join(', '))}">${axes(W, H, pl, pt, pb, lo, hi)}`;
-  if (lo < 0) s += `<line x1="${pl}" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mut)"/>`;
-  for (const se of series) {
-    const pts = se.vals.map((v, i) => v == null ? null : [X(i), Y(v)]).filter(Boolean);
-    s += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${se.color}" stroke-width="2.4" ${se.dash ? 'stroke-dasharray="6 5"' : ''} stroke-linejoin="round"/>`;
-    if (n <= 40) s += pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--bg)" stroke="${se.color}" stroke-width="2"/>`).join('');
-  }
-  labels.forEach((l, i) => { const tip = `${l}\n` + series.filter(se => se.vals[i] != null).map(se => `${se.name}: ${fmt(se.vals[i])}`).join('\n'); s += `<rect x="${pl + gw * i}" y="${pt}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}"/>`; });
-  s += xlabels(labels, pl, gw, H - 6, iw) + '</svg>'; el.innerHTML = s;
-}
-function donut(el, { items, fmt = mb, onClick, center = '' }) {
-  const W = el.clientWidth, H = el.clientHeight, R = Math.min(W, H) / 2 - 4, r = R * 0.62, cx = W / 2, cy = H / 2, tot = sum(items, x => x.v) || 1;
-  let a = -Math.PI / 2, s = `<svg width="${W}" height="${H}" role="img" aria-label="Distribuição por categoria">`;
-  items.forEach((it, i) => {
-    const a2 = a + Math.PI * 2 * it.v / tot, large = a2 - a > Math.PI ? 1 : 0, p = (ang, rad) => `${cx + rad * Math.cos(ang)},${cy + rad * Math.sin(ang)}`;
-    const d = items.length === 1 ? `M${cx - R},${cy}a${R},${R} 0 1,0 ${2 * R},0a${R},${R} 0 1,0 ${-2 * R},0M${cx - r},${cy}a${r},${r} 0 1,1 ${2 * r},0a${r},${r} 0 1,1 ${-2 * r},0` : `M${p(a, R)}A${R},${R} 0 ${large} 1 ${p(a2, R)}L${p(a2, r)}A${r},${r} 0 ${large} 0 ${p(a, r)}Z`;
-    const tip = `${it.label}\n${fmt(it.v)} · ${pct(it.v / tot)}`;
-    s += `<path d="${d}" fill="${it.color}" stroke="var(--soft)" stroke-width="2" fill-rule="evenodd" data-tip="${esc(tip)}" data-i="${i}" tabindex="0" aria-label="${esc(tip)}"/>`; a = a2;
-  });
-  s += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" style="font-size:13px">Total</text><text x="${cx}" y="${cy + 18}" text-anchor="middle" style="font-size:15px;font-weight:600;fill:var(--ink)">${esc(center || fmt(tot))}</text></svg>`;
-  el.innerHTML = s; el.onclick = onClick ? e => { const t = e.target.closest('[data-i]'); if (t) onClick(+t.dataset.i); } : null;
-  el.onkeydown = onClick ? e => { const t = e.target.closest('[data-i]'); if (t && e.key === 'Enter') onClick(+t.dataset.i); } : null;
 }
 function spark(vals, color = 'var(--acc)') {
   const v = vals.filter(x => x != null); if (v.length < 2) return ''; const lo = Math.min(...v), hi = Math.max(...v), W = 120, H = 28;
@@ -357,7 +330,8 @@ const UI = {
   orc: { mes: HOJE.slice(0, 7), cal: HOJE.slice(0, 7), dia: null },
   inv: { inst: '', classe: '', bench: false },
   pagar: { tab: 'prox', jan: 30, cat: '', st: '', conta: '', de: '', ate: '', sort: 'venc', cal: HOJE.slice(0, 7) },
-  rel: { tab: 'rxd', ini: '2026-07', fim: '2026-12', gran: 'mensal', conta: '', cat: '', ma: '2026-11', mb: '2026-12', metric: 'despesas', metaPoup: 20 },
+  metas: { sel: null },
+  rel: { tab: 'geral', gg: 'mensal', gm: 'todas', ini: '2026-07', fim: '2026-12', gran: 'mensal', conta: '', cat: '', ma: '2026-11', mb: '2026-12', metric: 'despesas', metaPoup: 20 },
   docs: { q: '', tipo: '', st: '', del: false },
   cfg: { tab: 'perfil' },
 };
