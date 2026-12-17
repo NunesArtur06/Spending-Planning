@@ -38,6 +38,7 @@ class NubankCardCsvParser(StatementParser):
         date_idx = find_column(headers, "date", "data")
         title_idx = find_column(headers, "title", "descricao", "estabelecimento")
         amount_idx = find_column(headers, "amount", "valor")
+        cat_idx = find_column(headers, "category", "categoria")
         if date_idx is None or title_idx is None or amount_idx is None:
             raise StatementParseError("não parece uma fatura do cartão Nubank (esperado: date,title,amount).")
 
@@ -73,6 +74,7 @@ class NubankCardCsvParser(StatementParser):
                     clean_description=clean_description(raw_title),
                     suggested_kind=kind,
                     source_file=filename,
+                    raw_category=(row[cat_idx] or None) if cat_idx is not None and len(row) > cat_idx else None,
                 )
             )
         return results

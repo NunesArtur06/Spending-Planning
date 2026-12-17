@@ -8,6 +8,11 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_DIR.parent
 
 
+def _resolve(raw: str) -> Path:
+    p = Path(raw)
+    return p if p.is_absolute() else (BACKEND_DIR / p).resolve()
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_DIR / ".env"),
@@ -16,11 +21,13 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Finance Controller API"
-    app_version: str = "1.1.0"
+    app_version: str = "2.0.0"
     app_mode: Literal["local", "cloud"] = "local"
     database_url: str = "sqlite:///../data/finance.db"
-    local_extracts_dir: str = "../extratos"
-    cors_origins: str = "http://localhost:3000"
+    files_dir: str = "../data/arquivos"
+    web_dir: str = "../web"
+    max_upload_mb: int = 10
+    cors_origins: str = ""
     supabase_jwt_secret: str = "change-me-in-cloud-mode"
     supabase_jwt_algorithm: str = "HS256"
 
@@ -36,11 +43,12 @@ class Settings(BaseSettings):
         return self.database_url
 
     @property
-    def resolved_extracts_dir(self) -> Path:
-        p = Path(self.local_extracts_dir)
-        if not p.is_absolute():
-            p = (BACKEND_DIR / p).resolve()
-        return p
+    def resolved_files_dir(self) -> Path:
+        return _resolve(self.files_dir)
+
+    @property
+    def resolved_web_dir(self) -> Path:
+        return _resolve(self.web_dir)
 
     def validate_for_runtime(self) -> None:
         """Falha cedo em configurações inseguras do modo nuvem."""
