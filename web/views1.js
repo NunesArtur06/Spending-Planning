@@ -39,7 +39,7 @@ function accDrawer(id) {
     return `<div class="big">${money(s, a.m)}</div>${a.m !== SETTINGS.base ? `<p class="note">${mb(conv(s, a.m))} a ${num(FX[a.m])} BRL/${a.m} (${fd(FXINFO.data)})</p>` : ''}
     <div class="row" style="margin:14px 0 18px"><button class="btn sm" data-act="accEdit" data-id="${a.id}">Editar</button><button class="btn sm" data-act="accAdj" data-id="${a.id}">Ajustar saldo</button><button class="btn sm" data-act="newTrf" data-de="${a.id}">Transferir</button><button class="btn sm" data-act="newImp" data-conta="${a.id}">Importar extrato</button><button class="btn sm" data-act="accTx" data-id="${a.id}">Todas as transações</button><button class="btn sm ${a.st === 'arquivada' ? '' : 'danger'}" data-act="accArch" data-id="${a.id}">${a.st === 'arquivada' ? 'Reativar' : 'Arquivar'}</button></div>
     <dl class="kv"><dt>Instituição</dt><dd>${esc(a.inst)}</dd><dt>Tipo</dt><dd>${ACC_TIPOS[a.tipo]}</dd><dt>Moeda</dt><dd>${a.m}</dd><dt>Identificador</dt><dd>${esc(a.ident || '—')}</dd>
-    <dt>Saldo inicial</dt><dd>${money(a.si, a.m)} em ${fd(a.ref)}</dd><dt>Alocado em metas</dt><dd>${money(al, a.m)} · livre ${money(s - al, a.m)}</dd><dt>Status</dt><dd>${badge(a.st)}</dd></dl>
+    <dt>Saldo inicial</dt><dd>${money(a.si, a.m)} em ${fd(a.ref)}${a.si_est ? ' (estimado) · <button class="btn link sm" data-act="accSaldos">informar o saldo real</button>' : ''}</dd><dt>Alocado em metas</dt><dd>${money(al, a.m)} · livre ${money(s - al, a.m)}</dd><dt>Status</dt><dd>${badge(a.st)}</dd></dl>
     <h3 class="gap2">Evolução do saldo</h3>${chart('accd', CH.get('accd'), 180)}
     <h3 class="gap2">Extrato</h3>${rows.length ? `<div class="tbl"><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th><th class="n">Saldo</th></tr></thead><tbody>${rows.map(({ t, run }) => `<tr class="click ${ACTIVE(t) ? '' : 'canc'}" data-act="txOpen" data-id="${t.id}"><td>${fdm(t.d)}</td><td><span class="ds">${esc(t.desc)}</span>${ACTIVE(t) ? '' : ` <span class="sub">${t.st} — fora do saldo</span>`}</td><td class="n ${t.v > 0 ? 'up' : ''}">${money(t.v, t.m)}</td><td class="n">${money(run, a.m)}</td></tr>`).join('')}</tbody></table></div><p class="note">Mostrando os 25 lançamentos mais recentes. Saldo calculado a partir do saldo inicial e dos lançamentos confirmados.</p>` : empty('Sem lançamentos')}
     <h3 class="gap2">Histórico de saldo inicial e ajustes</h3>${a.ajustes.length ? `<div class="list">${a.ajustes.map(j => `<div class="li"><span><span class="t">${esc(j.tipo)}: ${money(j.v, a.m)}</span><br><span class="s">${esc(j.motivo)}</span></span><span class="s">${fd(j.d)}</span></div>`).join('')}</div>` : '<p class="note">Nenhum ajuste registrado.</p>'}`;
@@ -58,10 +58,24 @@ ACT.accEdit = d => {
       const si = nval(v.si); if (!v.nome.trim() || !v.inst.trim()) return 'Preencha nome e instituição.'; if (!isFinite(si)) return 'Informe um saldo inicial válido.';
       const ident = v.ident.trim() ? '••••' + v.ident.replace(/\s/g, '').slice(-4) : null;
       if (a) {
-        if (Math.abs(si - a.si) > 0.005 || v.ref !== a.ref) { if (!v.motivo.trim()) return 'Informe a justificativa da mudança no saldo inicial.'; a.ajustes.unshift({ d: HOJE, tipo: 'Saldo inicial alterado', v: si, motivo: `${money(a.si, a.m)} → ${money(si, a.m)} · ${v.motivo}` }); log('Saldo inicial alterado', `${a.nome}: ${money(a.si, a.m)} → ${money(si, a.m)}`); }
+        if (Math.abs(si - a.si) > 0.005 || v.ref !== a.ref) { if (!v.motivo.trim()) return 'Informe a justificativa da mudança no saldo inicial.'; delete a.si_est; a.ajustes.unshift({ d: HOJE, tipo: 'Saldo inicial alterado', v: si, motivo: `${money(a.si, a.m)} → ${money(si, a.m)} · ${v.motivo}` }); log('Saldo inicial alterado', `${a.nome}: ${money(a.si, a.m)} → ${money(si, a.m)}`); }
         if (v.st === 'arquivada' && a.st !== 'arquivada' && Math.abs(saldo(a.id)) > 0.005) return 'Para arquivar, a conta precisa estar com saldo zero. Transfira o saldo antes.';
         Object.assign(a, { nome: v.nome.trim(), inst: v.inst.trim(), tipo: v.tipo, si, ref: v.ref, st: v.st, ident: ident || a.ident }); log('Edição', 'Conta ' + a.nome); toast('Conta atualizada.');
       } else { const n = { id: 'a' + (ACCOUNTS.length + 1) + Date.now() % 1000, nome: v.nome.trim(), inst: v.inst.trim(), tipo: v.tipo, m: v.m, si, ref: v.ref, ident: ident || '', st: 'ativa', ajustes: [] }; ACCOUNTS.push(n); log('Criação', 'Conta ' + n.nome); toast('Conta criada.'); }
+    } });
+};
+// Contas criadas de um arquivo sem saldo: o saldo real informado acerta o saldo inicial, sem criar lançamento
+ACT.accSaldos = () => {
+  const L = ACCOUNTS.filter(a => a.si_est && a.st !== 'arquivada'); if (!L.length) return;
+  const ids = new Set(L.map(a => a.id)), ult = T.reduce((m, t) => ids.has(t.conta) && ACTIVE(t) && t.d <= HOJE && t.d > m ? t.d : m, '') || HOJE;
+  modal({ title: 'Informar o saldo das contas', okLabel: 'Salvar saldos', body: `<p style="margin-top:0">O arquivo importado traz as movimentações, mas não o saldo. Por enquanto o app usa o menor saldo inicial que não deixa a conta negativa. Copie do app do banco o saldo de cada conta no fim do dia escolhido; deixe em branco a que não souber.</p>
+    <div class="fields">${F('Saldo no fim do dia', 'd', { type: 'date', val: ult, req: true, full: true })}${L.map((a, i) => F(`${a.nome} (estimado: ${money(saldo(a.id, ult), a.m)})`, 's' + i, { type: 'number', val: '' })).join('')}</div>`,
+    ok: v => {
+      if (!v.d || v.d > HOJE) return 'Escolha uma data até hoje.';
+      const novos = L.map((a, i) => [a, String(v['s' + i] ?? '').trim()]).filter(x => x[1] !== '').map(([a, x]) => [a, nval(x)]);
+      if (!novos.length) return 'Informe o saldo de pelo menos uma conta.'; if (novos.some(x => !isFinite(x[1]))) return 'Informe um saldo válido.';
+      for (const [a, real] of novos) { const si = r2(a.si + real - saldo(a.id, v.d)); a.ajustes.unshift({ d: HOJE, tipo: 'Saldo inicial alterado', v: si, motivo: `${money(a.si, a.m)} → ${money(si, a.m)} · saldo de ${money(real, a.m)} informado em ${fd(v.d)}` }); log('Saldo inicial alterado', `${a.nome}: ${money(a.si, a.m)} → ${money(si, a.m)}`); a.si = si; delete a.si_est; }
+      toast('Saldos atualizados.');
     } });
 };
 ACT.accAdj = d => {
@@ -163,7 +177,7 @@ ACT.cardEdit = d => {
 /* ================= TRANSAÇÕES ================= */
 function txFiltered() {
   const u = UI.tx, q = norm(u.q);
-  const L = T.filter(t => (!q || norm(`${t.desc} ${t.obs || ''} ${catOf(t.cat).nome} ${t.ext || ''}`).includes(q)) && (!u.de || t.d >= u.de) && (!u.ate || t.d <= u.ate) && (!u.conta || t.conta === u.conta) && (!u.cartao || t.cartao === u.cartao) && (!u.cat || t.cat === u.cat) && (!u.tipo || t.tipo === u.tipo) && (!u.st || t.st === u.st) && (!u.og || t.og === u.og));
+  const L = T.filter(t => (!q || norm(`${t.desc} ${t.obs || ''} ${catOf(t.cat).nome} ${t.ext || ''}`).includes(q)) && (!u.de || t.d >= u.de) && (!u.ate || t.d <= u.ate) && (!u.conta || t.conta === u.conta) && (!u.cartao || t.cartao === u.cartao) && (!u.cat || t.cat === u.cat) && (!u.tipo || t.tipo === u.tipo) && (!u.mov || (ACTIVE(t) && isMov(t) && (u.mov === 'ent' ? t.v > 0 : t.v < 0))) && (!u.st || t.st === u.st) && (!u.og || t.og === u.og));
   const key = { d: t => t.d + t.id.padStart(8, '0'), desc: t => norm(t.desc), v: t => tv(t), cat: t => catOf(t.cat).nome }[u.sort];
   return L.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * u.dir; });
 }
@@ -180,7 +194,7 @@ function vTx() {
   ${tabs('txTab', u.tab, [['lanc', 'Lançamentos'], ['conc', 'Conciliação', conc.length], ['imp', 'Importações', IMPORTS.length]])}`;
   if (u.tab === 'conc') return head + vConc(conc);
   if (u.tab === 'imp') return head + vImports();
-  const L = txFiltered(), act = L.filter(ACTIVE), R = sum(act.filter(t => t.tipo === 'receita'), tv), D = -sum(act.filter(isDesp), tv);
+  const L = txFiltered(), act = L.filter(ACTIVE), R = sum(act.filter(t => t.tipo === 'receita'), tv), D = -sum(act.filter(isDesp), tv), mv = act.filter(isMov), E = sum(mv.filter(t => t.v > 0), tv), S = -sum(mv.filter(t => t.v < 0), tv);
   const has = Object.keys(TXF0).some(k => u[k]);
   const opt = (name, opts, label) => `<label>${label}<select data-chg="txF" name="${name}"><option value="">Todos</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${u[name] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
   const th = (k, l, cls = '') => `<th class="${cls}"><button data-act="txSort" data-k="${k}">${l}${u.sort === k ? (u.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
@@ -188,9 +202,9 @@ function vTx() {
   return head + `<div class="filters">
     <label style="flex:2 1 220px;max-width:340px">Buscar<input type="search" id="txq" data-inp="txQ" value="${esc(u.q)}" placeholder="Descrição, categoria, identificador"></label>
     <label>De<input type="date" name="de" data-chg="txF" value="${u.de}"></label><label>Até<input type="date" name="ate" data-chg="txF" value="${u.ate}"></label>
-    ${opt('conta', accOpts(true), 'Conta')}${opt('cartao', CARDS.map(c => [c.id, c.nome]), 'Cartão')}${opt('cat', catOpts(), 'Categoria')}${opt('tipo', Object.entries(TIPOS), 'Tipo')}${opt('st', STX.map(s => [s, s]), 'Status')}${opt('og', Object.entries(ORIG), 'Origem')}
+    ${opt('conta', accOpts(true), 'Conta')}${opt('cartao', CARDS.map(c => [c.id, c.nome]), 'Cartão')}${opt('cat', catOpts(), 'Categoria')}${opt('tipo', Object.entries(TIPOS), 'Tipo')}${opt('mov', [['ent', 'Entradas'], ['sai', 'Saídas']], 'Movimento nas contas')}${opt('st', STX.map(s => [s, s]), 'Status')}${opt('og', Object.entries(ORIG), 'Origem')}
     ${has ? '<button class="btn" data-act="txClear" style="align-self:flex-end">Limpar filtros</button>' : ''}</div>
-  <p class="note" style="margin:0 0 10px">${L.length} lançamentos · receitas ${mb(R)} · despesas ${mb(D)} (só confirmados e conciliados; transferências, aportes e pagamentos de fatura não entram nesses totais)</p>
+  <p class="note" style="margin:0 0 10px">${L.length} lançamentos · nas contas: entradas ${mb(E)}, saídas ${mb(S)} · por categoria: receitas ${mb(R)}, despesas ${mb(D)} (só confirmados e conciliados; receitas e despesas não contam transferências, aportes e pagamentos de fatura)</p>
   ${L.length ? `<div class="tbl"><table class="stack"><thead><tr><th><input type="checkbox" data-chg="txAll" aria-label="Selecionar todos os visíveis" ${allSel ? 'checked' : ''}></th>${th('d', 'Data')}${th('desc', 'Descrição')}${th('cat', 'Categoria')}<th>Conta ou cartão</th><th>Tipo</th><th>Status</th>${th('v', 'Valor', 'n')}</tr></thead><tbody>
   ${vis.map(t => `<tr class="click ${u.sel.has(t.id) ? 'sel' : ''} ${t.st === 'cancelado' ? 'canc' : ''}" data-act="txOpen" data-id="${t.id}"><td><input type="checkbox" data-chg="txSel" data-id="${t.id}" aria-label="Selecionar ${esc(t.desc)}" ${u.sel.has(t.id) ? 'checked' : ''}></td><td>${fd(t.d)}</td>
     <td><span class="ds">${esc(t.desc)}</span><span class="sub">${ORIG[t.og]}${t.parc ? ' · parcela ' + t.parc : ''}${t.tid ? ' · ' + t.tid : ''}${t.ext ? ' · ' + esc(t.ext) : ''}</span></td><td>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ''}</td>
@@ -361,7 +375,7 @@ ACT.newImp = d => {
 
   const step1 = () => `<div class="fields">${F('Importar para', 'alvo', { val: S.alvo, opts: [['', 'Identificar pelo arquivo (recomendado)'], ...alvoOpts(), ['nova', 'Uma conta nova']], full: true, hint: 'O app reconhece o banco, a conta ou o cartão pelo próprio arquivo e cria o que faltar.' })}
       <label class="f full" for="f-file">Arquivo do extrato ou da fatura<input id="f-file" name="file" type="file" accept=".ofx,.qfx,.csv,.txt"></label></div>
-    <p class="note">Leitura automática: OFX/QFX de qualquer banco, CSV do Nubank (conta e fatura do cartão) e do Banco do Brasil. Outros CSV também servem: você indica as colunas. Até 10 MB.</p>
+    <p class="note">OFX/QFX e CSV de qualquer banco, inclusive arquivos com várias contas e cartões (como a exportação do "Minhas Finanças" do BB). O app acha sozinho as colunas de data, descrição e valor; só pede ajuda quando o arquivo é ambíguo. Até 10 MB.</p>
     <div class="callout">Ao importar, o app identifica transferências entre contas suas, pagamentos de fatura, estornos e reembolsos, parcelas, Pix agendados e contas recorrentes, assinaturas e aplicações, e sugere as configurações para você confirmar de uma vez.</div>
     ${sample ? `<div class="drop gap"><span>Não tem um arquivo à mão?</span><button type="button" class="btn" id="usesample">Usar extrato de exemplo (${SAMPLE_CSV.arquivo})</button></div>` : ''}`;
 
@@ -370,7 +384,8 @@ ACT.newImp = d => {
     if (r.mapeado) return `<p style="margin-top:0">Não foi possível identificar de qual conta ou cartão é <b>${esc(S.file.nome)}</b>. Escolha o destino.</p><div class="fields">${F('Importar para', 'alvo2', { val: S.opts.alvo || 'nova', opts: [...alvoOpts(), ['nova', 'Uma conta nova']], full: true })}</div>`;
     const m = S.opts.map || r.sugestao_map || { d: 0, desc: 1, v: 2, ext: -1 };
     const sel = (k, l, none) => `<label class="f" for="map-${k}">${l}<select id="map-${k}" name="map_${k}">${none ? '<option value="-1">Nenhuma</option>' : ''}${r.cab.map((c, i) => `<option value="${i}" ${+m[k] === i ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
-    return `<p style="margin-top:0">O formato de <b>${esc(S.file.nome)}</b> não foi reconhecido automaticamente (${r.total} linhas). Indique as colunas e para onde os lançamentos vão.</p>
+    return `<p style="margin-top:0">Confira as colunas de <b>${esc(S.file.nome)}</b> (${r.total} linhas): o app não teve certeza de tudo.</p>
+      ${(r.avisos || []).length ? `<ul class="note" style="margin:0 0 10px;padding-left:18px">${r.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
       <div class="mapping">${sel('d', 'Data *')}${sel('desc', 'Descrição *')}${sel('v', 'Valor *')}${sel('ext', 'Identificador (opcional)', true)}</div>
       <label class="ck gap"><input type="checkbox" name="inverter" ${S.opts.map?.inverter ? 'checked' : ''}> Valores positivos são gastos (comum em faturas de cartão)</label>
       <div class="fields gap">${F('Importar para', 'alvo2', { val: S.opts.alvo || 'nova', opts: [...alvoOpts(), ['nova', 'Uma conta nova']], full: true })}</div>
@@ -390,16 +405,18 @@ ACT.newImp = d => {
   };
   const tipoSel = r => `<select name="tipo_${r.pos}" style="min-height:34px;font-size:13px">${IMP_TIPOS.filter(t => t !== 'pagamento_fatura' || r.tipo === 'pagamento_fatura').map(t => `<option value="${t}" ${ed(r, 'tipo') === t ? 'selected' : ''}>${TIPOS[t]}</option>`).join('')}</select>`;
   const catSel = r => `<select name="cat_${r.pos}" style="min-height:34px;font-size:13px">${[...catOpts(), ...(props().some(p => p.id === 'categoria:assinaturas' && p.marcado) && !catOf('assinaturas').id ? [['assinaturas', 'Assinaturas e apps (nova)']] : [])].map(([v, l]) => `<option value="${v}" ${ed(r, 'cat') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  const acaoSel = r => { const o = r.situacao === 'revisar' || r.situacao === 'previsto' ? [['conciliar', r.situacao === 'previsto' ? 'Confirmar a parcela prevista' : 'Conciliar com o existente'], ['criar', 'São distintos: importar'], ['ignorar', 'Ignorar']] : r.situacao === 'novo' ? [['criar', 'Importar'], ['ignorar', 'Ignorar']] : null;
+  const acaoSel = r => { const o = r.provavel ? [['ignorar', 'Ignorar (já existe)'], ['criar', 'São distintos: importar']] : r.situacao === 'revisar' || r.situacao === 'previsto' ? [['conciliar', r.situacao === 'previsto' ? 'Confirmar a parcela prevista' : 'Conciliar com o existente'], ['criar', 'São distintos: importar'], ['ignorar', 'Ignorar']] : r.situacao === 'novo' ? [['criar', 'Importar'], ['ignorar', 'Ignorar']] : null;
     return o ? `<select name="acao_${r.pos}" style="min-height:34px;font-size:13px;margin-top:4px">${o.map(([v, l]) => `<option value="${v}" ${ed(r, 'acao') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''; };
 
   const step3 = () => {
     const r = R(), s = r.resumo, L = rows(), cnt = k => L.filter(x => x.situacao === k).length, per = s.periodo || [];
-    const alvo = r.alvo ? entName(r.alvo.id) : '—', parties = r.titular && (r.titular.candidatos || []).length;
+    const alvo = r.alvo ? entName(r.alvo.id) : '—', parties = r.titular && (r.titular.candidatos || []).length, multi = (r.alvos || []).length > 1;
+    const origens = multi ? r.alvos.map(a => `${a.tipo === 'cartao' ? 'Cartão' : 'Conta'} <b>${esc(entName(a.id))}</b>${a.novo ? ' (nova)' : ''}: ${a.linhas}`).join(' · ') : '';
     return `<div class="kpis" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))"><div class="kpi"><span class="l">Registros</span><span class="v">${s.lidos}</span></div><div class="kpi"><span class="l">Novos</span><span class="v up">${cnt('novo')}</span></div><div class="kpi"><span class="l">Duplicados</span><span class="v">${cnt('duplicado')}</span></div><div class="kpi"><span class="l">Revisar</span><span class="v warnc">${cnt('revisar') + cnt('previsto')}</span></div><div class="kpi"><span class="l">Inválidos</span><span class="v down">${cnt('inválido')}</span></div></div>
-      <p class="note">${r.alvo?.tipo === 'cartao' ? 'Fatura do cartão' : 'Extrato da conta'} <b>${esc(alvo)}</b>${r.alvo?.novo ? ' (nova)' : ''} · ${per[0] ? fd(per[0]) + ' a ' + fd(per[1]) : '—'} · ${esc(S.file.nome)} · ${esc(r.rotulo || '')}</p>
-      ${r.alvo?.tipo === 'conta' && parties ? `<div class="row" style="align-items:flex-end;gap:10px"><label class="f" style="flex:1;max-width:380px" for="f-titular">Seu nome como aparece nas transferências<input id="f-titular" name="titular" list="tit-list" value="${esc((S.opts.titular ?? (r.titular.nomes || []).join('; ')))}" placeholder="Ex.: Maria da Silva"><datalist id="tit-list">${r.titular.candidatos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
-        <span class="note" style="flex:1">${r.titular.inferido ? 'Identificado pelo arquivo: esse nome envia e recebe transferências. ' : ''}Transferências para o mesmo nome contam como movimentação entre contas suas, não como receita ou despesa.</span></div>` : ''}
+      <p class="note">${multi ? `Arquivo com ${r.alvos.length} origens: ${origens}` : `${r.alvo?.tipo === 'cartao' ? 'Fatura do cartão' : 'Extrato da conta'} <b>${esc(alvo)}</b>${r.alvo?.novo ? ' (nova)' : ''}`} · ${per[0] ? fd(per[0]) + ' a ' + fd(per[1]) : '—'} · ${esc(S.file.nome)} · ${esc(r.rotulo || '')}</p>
+      ${(r.avisos || []).length ? `<ul class="note" style="margin:0 0 10px;padding-left:18px">${r.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+      ${r.alvos?.some(a => a.tipo === 'conta') && parties ? `<div class="row" style="align-items:flex-end;gap:10px"><label class="f" style="flex:1;max-width:380px" for="f-titular">Seu nome como aparece nas transferências<input id="f-titular" name="titular" list="tit-list" value="${esc((S.opts.titular ?? (r.titular.nomes || []).join('; ')))}" placeholder="Ex.: Maria da Silva"><datalist id="tit-list">${r.titular.candidatos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+        <span class="note" style="flex:1">${r.titular.inferido ? `Identificado pelo arquivo: ${esc(r.titular.motivo || '')}. ` : (r.titular.nomes || []).length ? '' : 'Não deu para ter certeza de quem é o titular: escolha o seu nome na lista, se aparecer. '}Transferências para o mesmo nome contam como movimentação entre contas suas, não como receita ou despesa.</span></div>` : ''}
       ${propList()}
       <h3 class="gap2" style="margin-bottom:6px">Lançamentos</h3>
       <div class="tbl"><table class="stack"><thead><tr><th>#</th><th>Data</th><th>Descrição</th><th class="n">Valor</th><th>Tipo e categoria</th><th>Situação</th></tr></thead><tbody>

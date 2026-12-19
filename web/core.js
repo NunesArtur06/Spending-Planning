@@ -45,6 +45,15 @@ function saldoTotal(ate = HOJE, ids) { return sum(ACCOUNTS.filter(a => ids ? ids
 function txIn(f, to, fn) { return T.filter(t => ACTIVE(t) && t.d >= f && t.d <= to && fn(t)); }
 const receitas = (f, to) => sum(txIn(f, to, t => t.tipo === 'receita'), tv);
 const despesas = (f, to) => -sum(txIn(f, to, isDesp), tv);
+// Entradas e saídas das contas, pela mesma regra do "Minhas Finanças" do BB: todo dinheiro que entra ou sai de uma conta,
+// inclusive transferências entre contas suas e pagamento de fatura. Compras no cartão, aplicações e resgates ficam de fora.
+const MOV_FORA = ['aporte', 'resgate', 'compra_ativo', 'venda_ativo', 'ajuste'];
+const isMov = t => !!t.conta && !MOV_FORA.includes(t.tipo);
+function movs(f, to) {
+  const on = new Set(ACCOUNTS.filter(a => a.st !== 'arquivada').map(a => a.id)); let ent = 0, sai = 0;
+  for (const t of txIn(f, to, t => isMov(t) && on.has(t.conta))) t.v > 0 ? ent += tv(t) : sai -= tv(t);
+  return { ent: r2(ent), sai: r2(sai), res: r2(ent - sai) };
+}
 const DISP_TIPOS = ['corrente', 'poupanca', 'pagamento', 'especie'];
 function contasDisp() { return ACCOUNTS.filter(a => a.st === 'ativa' && DISP_TIPOS.includes(a.tipo)).map(a => a.id); }
 
@@ -60,13 +69,16 @@ function invoices(c) {
 }
 function used(c) { return c.mod === 'credito' ? r2(sum(invoices(c), f => f.rest)) : 0; }
 function cardDebt() { return sum(CARDS.filter(c => c.mod === 'credito'), c => conv(used(c), 'BRL')); }
+// Dívida dos cartões no dia d, fatura por fatura: o que foi pago a mais numa (ex.: compras anteriores ao arquivo importado) não abate as outras
 function debtAt(d) {
-  let s = 0;
+  const inv = {};
   for (const t of T) {
     const c = t.cartao && cardOf(t.cartao); if (!c || c.mod !== 'credito' || t.st === 'cancelado') continue;
-    if (t.tipo === 'pagamento_fatura') { if (ACTIVE(t) && t.d <= d) s += t.v; } else if ((t.dc || t.d) <= d) s -= t.v;
+    const pag = t.tipo === 'pagamento_fatura'; if (pag ? !ACTIVE(t) || t.d > d : (t.dc || t.d) > d) continue;
+    const k = t.fat && t.fat.startsWith(c.id + ':') ? t.fat : pag ? null : c.id + ':' + invKey(c, t.d); if (!k) continue;
+    inv[k] = (inv[k] || 0) + (pag ? t.v : -t.v);
   }
-  return conv(Math.max(0, s), 'BRL');
+  return conv(r2(sum(Object.values(inv), v => Math.max(0, v))), 'BRL');
 }
 const invValue = a => conv(a.qtd * a.cot, a.m);
 const invCost = a => conv(a.qtd * a.pm, a.m);
@@ -159,16 +171,16 @@ const bucketOf = (d, b) => b === 'dia' ? d : b === 'semana' ? weekStart(d) : d.s
 const bucketLabel = (k, b) => b === 'dia' ? fdm(k) : b === 'semana' ? 'sem. ' + fdm(k) : fmes(k);
 function bucketRange(k, b, f, to) { if (b === 'dia') return [k, k]; if (b === 'semana') return [k < f ? f : k, addD(k, 6) > to ? to : addD(k, 6)]; const e = monthEnd(k); return [k + '-01' < f ? f : k + '-01', e > to ? to : e]; }
 function cashflow(f, to, b, ids) {
-  const ks = bucketKeys(f, to, b), ent = {}, sai = {}; let trf = 0; ks.forEach(k => { ent[k] = 0; sai[k] = 0; });
+  const ks = bucketKeys(f, to, b), ent = {}, sai = {}; ks.forEach(k => { ent[k] = 0; sai[k] = 0; });
   const set = ids || ACCOUNTS.filter(a => a.st !== 'arquivada').map(a => a.id);
   for (const t of T) {
-    const semConta = !ids && !t.conta && t.tipo === 'pagamento_fatura';
+    const semConta = !ACCOUNTS.length && !t.conta && t.tipo === 'pagamento_fatura'; // só a fatura foi importada
     if (!(semConta || (t.conta && set.includes(t.conta))) || !ACTIVE(t) || t.d < f || t.d > to) continue;
-    if (OWN.includes(t.tipo)) { if (t.v > 0) trf += tv(t); continue; }
+    if (MOV_FORA.includes(t.tipo)) continue;
     const k = bucketOf(t.d, b); if (!(k in ent)) continue;
     if (t.v > 0) ent[k] += tv(t); else sai[k] -= tv(t);
   }
-  return { ks, ent: ks.map(k => ent[k]), sai: ks.map(k => sai[k]), trf, ini: saldoTotal(addD(f, -1), set), fim: saldoTotal(to, set) };
+  return { ks, ent: ks.map(k => ent[k]), sai: ks.map(k => sai[k]), ini: saldoTotal(addD(f, -1), set), fim: saldoTotal(to, set) };
 }
 
 /* ---------- Contas a pagar ---------- */
@@ -336,7 +348,7 @@ function spark(vals, color = 'var(--acc)') {
 }
 
 /* ---------- Estado da interface ---------- */
-const TXF0 = { q: '', de: '', ate: '', conta: '', cartao: '', cat: '', tipo: '', st: '', og: '' };
+const TXF0 = { q: '', de: '', ate: '', conta: '', cartao: '', cat: '', tipo: '', mov: '', st: '', og: '' };
 const UI = {
   dash: { per: 'mes', cf: '', ct: '', cat: 'despesa', contas: null },
   tx: { tab: 'lanc', ...TXF0, sort: 'd', dir: -1, sel: new Set(), lim: 60 },

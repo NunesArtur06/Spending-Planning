@@ -43,6 +43,12 @@ class ParsedTransaction:
 def decode_bytes(raw: bytes) -> str:
     if raw.startswith(b"\xef\xbb\xbf"):
         return raw.decode("utf-8-sig")
+    # Excel salva "CSV Unicode" em UTF-16 (com BOM, ou sem BOM e com um byte nulo a cada caractere)
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    head = raw[:4000]
+    if len(head) >= 4 and head.count(b"\x00") > len(head) // 4:
+        return raw.decode("utf-16-le" if head[1:2] == b"\x00" else "utf-16-be", errors="replace")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -111,8 +117,12 @@ def parse_date_flex(value: str) -> date:
 
 
 def parse_number(value: str, fmt: str = "BR") -> float:
-    s = str(value or "").strip()
+    s = str(value or "").strip().replace("\u2212", "-").replace("\u2013", "-").replace("\xa0", " ")
     negative = False
+    # Sinal no fim ("50,00-"), comum em extratos exportados de sistemas antigos
+    if re.fullmatch(r".*\d\s*-", s) and not s.startswith("-"):
+        s = s.rstrip(" -")
+        negative = True
     # Banco do Brasil: '--16.00'; alguns bancos usam parênteses ou sufixo 'D' para débito.
     if s.startswith("--"):
         s = s[2:]

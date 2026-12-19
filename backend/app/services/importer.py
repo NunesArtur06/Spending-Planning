@@ -29,12 +29,10 @@ from app.services.parsers.base import (
     OccurrenceCounter,
     StatementParseError,
     clean_description,
-    decode_bytes,
     normalize_text,
-    parse_date_flex,
-    parse_number,
-    read_csv_rows,
 )
+from app.services.parsers.auto_csv import ler as ler_csv
+from app.services.parsers.auto_csv import rotulo as rotulo_csv
 from app.services.parsers.origin import BANK_CODES, PAYMENT_ACCOUNT_BANKS, bank_from_text, bank_key, detect_origin
 
 SYSTEM_CATS = {"transf", "invest", "fatura", "ajuste", "semcat"}
@@ -50,7 +48,7 @@ SUBS_CAT = {"id": "assinaturas", "nome": "Assinaturas e apps", "tipo": "despesa"
 RE_OUT = r"\b(transferencia enviada|pix enviado|envio (de )?pix|pix emitido|ted enviada|doc enviado|transf enviada|transferencia para|pix para|pix agendado)\b"
 RE_IN = r"\b(transferencia recebida|pix recebido|recebimento (de )?pix|ted recebida|doc recebido|transf recebida|transferencia de)\b"
 RE_SAME = r"\b(mesma titularidade|entre contas|conta propria|contas proprias|transf(erencia)? entre|para minha conta|resgate de conta)\b"
-RE_CARD_PAY_IN = r"\b(pagamento recebido|pagamento de fatura|pagamento fatura|pgto fatura|pagamento efetuado|pagto fatura|credito de pagamento)\b"
+RE_CARD_PAY_IN = r"\b(pagamento( \w+)? recebido|inclusao de pagamento|pagamento on ?line|pagamento de fatura|pagamento fatura|pgto fatura|pagamento efetuado|pagto fatura|credito de pagamento)\b"
 RE_CARD_PAY_OUT = (r"\b(pagamento (de |da |do )?fatura|pagto (de |da )?fatura|pgto (de |da )?fatura|pag fatura|pagamento (do |de )?cartao"
                    r"|pagto cartao|pgto cartao|fatura (do )?cartao|cartao de credito|ourocard|pagamento cartao credito)\b")
 RE_REFUND = r"\b(estorno|estornad[oa]|devolucao|devolvid[oa]|reembolso|ressarcimento|cashback|chargeback|cancelamento de compra|compra cancelada)\b"
@@ -143,6 +141,19 @@ BANK_CATEGORY_MAP = {
     "mercado": ("mercado", "Supermercado"), "transporte": ("transporte", ""), "saude": ("saude", ""), "educacao": ("educacao", ""),
     "lazer": ("lazer", ""), "vestuario": ("compras", "Vestuário"), "eletronicos": ("compras", "Eletrônicos"),
     "casa": ("casa", ""), "viagem": ("lazer", "Viagens"), "viagens": ("lazer", "Viagens"), "servicos": None, "outros": None,
+    # Categorias dos agregadores e do Open Finance (ex.: exportação "Minhas Finanças" do BB)
+    "bar rest e padaria": ("restaurantes", "Restaurante"), "bares e restaurantes": ("restaurantes", "Restaurante"),
+    "padaria": ("mercado", "Padaria"), "feira e supermercado": ("mercado", "Supermercado"), "supermercados": ("mercado", "Supermercado"),
+    "delivery": ("restaurantes", "Delivery"), "compras diversas": ("compras", ""), "compras": ("compras", ""),
+    "vestuario e acessorios": ("compras", "Vestuário"), "transporte urbano e apps": ("transporte", "Aplicativo"),
+    "combustivel": ("transporte", "Combustível"), "estacionamento e pedagio": ("transporte", ""), "manutencao de veiculos": ("transporte", "Manutenção"),
+    "telefonia e internet": ("casa", "Internet"), "comunicacao": ("casa", "Internet"), "energia eletrica": ("casa", "Energia"),
+    "agua e esgoto": ("casa", "Água"), "farmacias e drogarias": ("saude", "Farmácia"), "farmacia": ("saude", "Farmácia"),
+    "esportes e academia": ("saude", "Academia"), "viagens e lazer": ("lazer", "Viagens"), "cinema e eventos": ("lazer", "Cinema"),
+    "publicacoes e papelaria": ("educacao", "Livros"), "cursos": ("educacao", "Cursos"), "outros gastos educacao": ("educacao", ""),
+    "encargos e tarifas": ("tarifas", ""), "servicos financeiros": ("tarifas", ""), "tarifas e impostos": ("tarifas", ""),
+    "tarifas bancarias": ("tarifas", ""), "moradia": ("moradia", ""), "aluguel": ("moradia", "Aluguel"), "seguros": ("seguros", ""),
+    "salario": ("salario", ""), "salarios": ("salario", ""), "rendimentos": ("rend", ""), "gastos diversos": None, "servicos diversos": None,
 }
 
 
@@ -220,8 +231,9 @@ def parse_party(raw: str) -> dict:
            "nome": None, "banco": None, "cod": None, "ag": None, "cc": None}
     parts = [p.strip() for p in re.split(r"\s+[-—]\s+", raw) if p.strip()]
     if len(parts) >= 2 and re.match(r"(transfer|pix|ted|doc)", _nn(parts[0])):
-        cand = parts[1]
-        if not re.search(r"\d{3}|•|\*\*\*", cand):
+        # "Pix - Recebido 12/12 10:00 Joao Pereira" (BB): tira o "Recebido 12/12 10:00" da frente do nome
+        cand = re.sub(r"^(enviad[oa]|recebid[oa]|agendad[oa])\s+(\d{2}/\d{2}(\s+\d{2}:\d{2})?\s+)?", "", parts[1], flags=re.I).strip()
+        if cand and not re.search(r"\d{3}|•|\*\*\*", cand):
             out["nome"] = cand
     if not out["nome"]:
         m = re.search(r"pix\s*[-—]?\s*(?:enviado|recebido)\s+\d{2}/\d{2}(?:\s+\d{2}:\d{2})?\s+(.+)$", raw, re.I)
@@ -270,53 +282,6 @@ def detect_installment(raw: str, card: bool) -> tuple[int, int, str] | None:
     return n, total, clean_description(base)
 
 
-def guess_mapping(headers: list[str], rows: list[list[str]] | None = None) -> dict:
-    """Colunas prováveis de data, descrição, valor e identificador: pelo cabeçalho e, se faltar, pelo conteúdo."""
-    h = [_nn(x) for x in headers]
-    sample = (rows or [])[:20]
-
-    def find(*keys: str) -> int:
-        for i, x in enumerate(h):
-            if any(re.search(rf"\b{k}", x) for k in keys):
-                return i
-        return -1
-
-    def share(i: int, test) -> float:
-        vals = [r[i] for r in sample if i < len(r) and str(r[i]).strip()]
-        return sum(1 for v in vals if test(v)) / len(vals) if vals else 0.0
-
-    def is_date(v: str) -> bool:
-        try:
-            parse_date_flex(v)
-            return True
-        except StatementParseError:
-            return False
-
-    def is_num(v: str) -> bool:
-        return bool(re.fullmatch(r"[-+(]?\s*(r\$|us\$)?\s*[\d.,]+\)?\s*[dc]?", v.strip().lower())) and bool(re.search(r"\d", v))
-
-    m = {"d": find("data", "date", "quando", "dia"), "desc": find("hist", "desc", "memo", "lanc", "title", "estabelec", "o que", "detalhe", "nome"),
-         "v": find("valor", "amount", "value", "quantia", "quanto", "montante", "total"), "ext": find("ident", "fitid", "documento", "id")}
-    cols = range(len(headers))
-    if m["d"] < 0 and sample:
-        m["d"] = max(cols, key=lambda i: share(i, is_date), default=0)
-    if m["v"] < 0 and sample:
-        m["v"] = max((i for i in cols if i != m["d"]), key=lambda i: share(i, is_num), default=0)
-    if m["desc"] < 0 and sample:
-        m["desc"] = max((i for i in cols if i not in (m["d"], m["v"])), key=lambda i: share(i, lambda v: bool(re.search(r"[A-Za-zÀ-ÿ]{3}", v))), default=0)
-    return {k: (max(0, v) if k != "ext" else v) for k, v in m.items()}
-
-
-def _num_auto(s: str) -> float:
-    t = str(s or "").strip()
-    core = re.sub(r"[^\d,.\-]", "", t)
-    if re.fullmatch(r"-?\d{1,3}(\.\d{3})+", core):
-        return parse_number(t, "BR")
-    if "," in core and ("." not in core or core.rfind(",") > core.rfind(".")):
-        return parse_number(t, "BR")
-    return parse_number(t, "US")
-
-
 # ---------------------------------------------------------------------------
 # Análise
 # ---------------------------------------------------------------------------
@@ -331,6 +296,7 @@ class Ctx:
         self.series: list[dict] = cols.get("series", [])
         self.assets: list[dict] = cols.get("assets", [])
         self.cat_ids = {c["id"] for c in self.cats}
+        self.cat_tipo = {c["id"]: c.get("tipo") for c in self.cats}
         self.opts = opts
         self.today = today
         self.file_id = file_id
@@ -344,6 +310,11 @@ class Ctx:
             if t.get("ext") and t["ext"] not in self.ext_index:
                 self.ext_index[t["ext"]] = t
         self.learned = self._learn()
+        self.file_T: list[dict] = []
+        self.file_accounts: set[str] = set()  # contas cujo extrato está no arquivo
+        self.holders: list[str] = []
+        self.file_due: date | None = None
+        self.inst_rows: list[dict] = []
 
     # ----- entidades existentes ou propostas -----
     def account(self, aid: str | None) -> dict | None:
@@ -394,6 +365,8 @@ class Ctx:
                     return a
         if inst:
             same = [a for a in pool if bank_key(a.get("inst")) == bank_key(inst) and a.get("tipo") != "investimento"]
+            if cc:
+                same = [a for a in same if not re.sub(r"\D", "", a.get("ident") or "")]
             if len(same) == 1:
                 return same[0]
         return None
@@ -433,9 +406,10 @@ class Ctx:
             cat, sub = self.learned[k]
             return cat, sub, "aprendida de lançamentos anteriores"
         if bank_cat:
-            hit = BANK_CATEGORY_MAP.get(_nn(bank_cat))
-            if hit and hit[0] in self.cat_ids:
-                return hit[0], hit[1], "categoria informada pelo banco"
+            for part in reversed([x.strip() for x in bank_cat.split("›") if x.strip()]):
+                hit = BANK_CATEGORY_MAP.get(_nn(part))
+                if hit and hit[0] in self.cat_ids and self.cat_tipo.get(hit[0]) == ("despesa" if v < 0 else "receita"):
+                    return hit[0], hit[1], "categoria informada pelo banco"
         text = _nn(desc + " " + raw)
         if v < 0:
             if re.search(RE_FEES, text) and "tarifas" in self.cat_ids:
@@ -453,123 +427,141 @@ def _row_id(file_id: str, ext: str, pos: int) -> str:
     return "tx-" + _h(file_id, ext, pos)[:14]
 
 
-def _parse_rows(raw: bytes, filename: str, preset: str | None, mapping: dict | None, user_id: str, target_id: str) -> list[dict]:
-    rows: list[dict] = []
-    if preset:
-        parser = get_parser(preset, filename, raw)
-        for i, it in enumerate(parser.parse(raw, user_id=user_id, account_id=target_id, filename=filename), start=1):
-            rows.append({"pos": i, "d": it.occurred_at.isoformat(), "banco": it.raw_description, "v": round(it.amount, 2),
-                         "ext": it.external_id, "cat_banco": it.raw_category, "erro": None})
-        return rows
-    headers, data = read_csv_rows(decode_bytes(raw))
-    mp = {k: int(v) for k, v in (mapping or {}).items() if k in ("d", "desc", "v", "ext") and v is not None and str(v).lstrip("-").isdigit()}
-    inv = bool((mapping or {}).get("inverter"))
-    counter = OccurrenceCounter()
-    for i, r in enumerate(data, start=1):
-        get = lambda k: (r[mp[k]] if 0 <= mp.get(k, -1) < len(r) else "")  # noqa: E731
-        raw_d, raw_desc, raw_v, ext = get("d"), get("desc").strip(), get("v"), get("ext").strip()
-        row = {"pos": i, "d": None, "banco": raw_desc or "", "v": None, "ext": ext, "cat_banco": None, "erro": None,
-               "raw_d": raw_d, "raw_v": raw_v}
-        try:
-            row["d"] = parse_date_flex(raw_d).isoformat()
-        except StatementParseError:
-            row["erro"] = "Data inválida"
-        if not row["erro"]:
-            try:
-                v = _num_auto(raw_v)
-                if not re.search(r"\d", raw_v or ""):
-                    raise StatementParseError("vazio")
-                row["v"] = round(-v if inv else v, 2)
-            except StatementParseError:
-                row["erro"] = "Valor inválido"
-        if not row["erro"] and not raw_desc:
-            row["erro"] = "Sem descrição"
-        if not row["erro"] and not ext:
-            row["ext"] = counter.external_id(user_id, target_id, _d(row["d"]), row["v"], raw_desc)
-        rows.append(row)
-    return rows
+EMPTY = "Nenhum lançamento encontrado no arquivo. Verifique se ele não está vazio ou corrompido."
+
+
+def _parse_rows(raw: bytes, filename: str, preset: str, user_id: str, target_id: str) -> list[dict]:
+    """Linhas de um formato com leitor próprio (Nubank, Banco do Brasil, OFX)."""
+    parser = get_parser(preset, filename, raw)
+    return [{"pos": i, "d": it.occurred_at.isoformat(), "banco": it.raw_description, "v": round(it.amount, 2),
+             "ext": it.external_id, "cat_banco": it.raw_category, "erro": None}
+            for i, it in enumerate(parser.parse(raw, user_id=user_id, account_id=target_id, filename=filename), start=1)]
 
 
 def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, opts: dict | None, today: date) -> dict:
     opts = dict(opts or {})
     ctx = Ctx(state, opts, today, file_id, filename, user_id)
     preset = detect_preset(raw, filename)
-    origin = detect_origin(raw, filename, preset)
-    mapping = opts.get("map")
-    base = {"formato": preset or "csv", "rotulo": PARSER_LABELS.get(preset or "dynamic_csv"), "origem": origin, "nome_arquivo": filename}
+    alvo = opts.get("alvo") or ""
+    leitura = None
+    if preset is None:
+        # Qualquer outro CSV: o leitor automático acha cabeçalho, colunas, sinal e origem
+        leitura = ler_csv(raw, filename, opts.get("map"), today)
+        origin = leitura.origem
+        base = {"formato": "csv", "rotulo": rotulo_csv(leitura), "origem": origin, "nome_arquivo": filename,
+                "leitura": leitura.resumo(), "avisos": list(leitura.avisos)}
+        if not leitura.ok:
+            return {**base, "mapeado": False, "cab": leitura.cab, "amostra": leitura.amostra, "total": leitura.total,
+                    "sugestao_map": leitura.mapa}
+    else:
+        origin = detect_origin(raw, filename, preset)
+        base = {"formato": preset, "rotulo": PARSER_LABELS.get(preset), "origem": origin, "nome_arquivo": filename, "avisos": []}
+        # Formato conhecido: lê o arquivo antes de pedir o destino, para recusar logo um arquivo corrompido
+        if not _parse_rows(raw, filename, preset, user_id, ""):
+            raise StatementParseError(EMPTY)
 
-    if preset is None and not mapping:
-        headers, data = read_csv_rows(decode_bytes(raw))
-        return {**base, "mapeado": False, "cab": headers, "amostra": data[:5], "total": len(data), "sugestao_map": guess_mapping(headers, data)}
-
-    # Formato conhecido: lê o arquivo antes de pedir o destino, para recusar logo um arquivo corrompido
-    if preset and not _parse_rows(raw, filename, preset, None, user_id, ""):
-        raise StatementParseError("Nenhum lançamento encontrado no arquivo. Verifique se ele não está vazio ou corrompido.")
-
-    # ----- destino: conta ou cartão do extrato -----
-    target = _resolve_target(ctx, origin, opts.get("alvo") or "")
-    if target is None:
-        return {**base, "mapeado": True, "precisa_alvo": True, "linhas": [], "propostas": [], "resumo": {}}
-    kind, tid = target
-
-    rows = _parse_rows(raw, filename, preset, mapping, user_id, tid)
-    if not rows:
-        raise StatementParseError("Nenhum lançamento encontrado no arquivo. Verifique se ele não está vazio ou corrompido.")
-
-    holders = _holders(ctx, rows)
-    is_card = kind == "cartao"
-    card = ctx.card(tid) if is_card else None
-    acc = None if is_card else ctx.account(tid)
-    valid = [r for r in rows if not r["erro"]]
-    max_d = max((r["d"] for r in valid), default=today.isoformat())
-
-    if is_card and card is not None and card.get("_inferir"):
-        _infer_card_days(ctx, card, valid, origin)
-    due = _file_due(origin) if is_card and card is not None else None
-    ctx.file_due = due
-    if due and ("cartao:" + tid) not in ctx.props and (int(card.get("venc") or 0) != due.day or _day_gap(int(card.get("fecha") or 0), _nubank_close(due).day) > 3):
-        a = ctx.adj_of("datas:" + tid)
-        fecha, venc = int(a.get("fecha") or _nubank_close(due).day), int(a.get("venc") or due.day)
-        ok = ctx.propose("datas:" + tid, "datas", f"Corrigir as datas do cartão {card['nome']}",
-                         f"O cartão está com fechamento no dia {card.get('fecha')} e vencimento no dia {card.get('venc')}, mas esta fatura "
-                         f"vence em {due.strftime('%d/%m/%Y')}. As faturas e os pagamentos passam a ser agrupados pelas datas certas.",
-                         {"id": tid, "fecha": fecha, "venc": venc},
-                         [{"k": "fecha", "label": "Dia de fechamento", "tipo": "number", "valor": fecha},
-                          {"k": "venc", "label": "Dia de vencimento", "tipo": "number", "valor": venc}])
-        if ok:
-            card["fecha"], card["venc"] = fecha, venc
-
-    for r in rows:
-        r["id"] = _row_id(file_id, r.get("ext") or "", r["pos"])
-        r["tags"], r["notas"], r["extra"], r["atualiza"], r["cria"] = [], [], {}, [], []
-        r["props"] = []
-        if r["erro"]:
-            r.update(tipo=None, cat=None, sub="", desc=r["banco"] or "—")
-            continue
-        party = parse_party(r["banco"])
-        r["party"] = party
-        r["desc"] = friendly(r["banco"], party)
-        r["conta"] = None if is_card else tid
-        r["cartao"] = tid if is_card else None
-        if is_card:
-            _classify_card_row(ctx, r, card, valid, max_d)
+    # ----- destino: a conta ou o cartão de cada linha -----
+    if leitura is not None and leitura.multi:
+        # Arquivo com várias contas e cartões: contas primeiro, para os pagamentos de fatura e as
+        # transferências ficarem com a conta e o lado do cartão ser reconhecido como o mesmo lançamento
+        sources = sorted(((f["origem"], [r for r in leitura.linhas if r.get("fonte") == k]) for k, f in leitura.fontes.items()),
+                         key=lambda s: (s[0]["tipo"] == "cartao", -len(s[1])))
+        if alvo:
+            base["avisos"].append("O arquivo tem várias contas e cartões: cada lançamento foi para a sua origem, não para o destino escolhido.")
+        alvo = ""
+    else:
+        sources = [(origin, leitura.linhas if leitura is not None else None)]
+    groups: list[dict] = []
+    for org, lines in sources:
+        target = _resolve_target(ctx, org, alvo)
+        if target is None:
+            return {**base, "mapeado": True, "precisa_alvo": True, "linhas": [], "propostas": [], "resumo": {}}
+        kind, tid = target
+        if lines is None:
+            rows = _parse_rows(raw, filename, preset, user_id, tid)
         else:
-            _classify_account_row(ctx, r, acc, holders, valid)
-
-    if due:
+            rows, counter = lines, OccurrenceCounter()
+            for r in rows:
+                if not r["erro"] and not r.get("ext"):
+                    r["ext"] = counter.external_id(user_id, tid, _d(r["d"]), r["v"], r["banco"])
+        if not rows:
+            raise StatementParseError(EMPTY)
         for r in rows:
-            if not r["erro"] and r.get("tipo") != "pagamento_fatura":
-                r["extra"].setdefault("fat", f"{tid}:{due.isoformat()[:7]}")
+            r["_tid"], r["_kind"] = tid, kind
+        groups.append({"origin": org, "kind": kind, "tid": tid, "rows": rows})
 
-    _dedupe(ctx, rows, kind, tid)
-    _refunds(ctx, rows, kind, tid)
-    _installments_future(ctx, rows)
-    _pair_transfers(ctx, rows)
-    _recurrences(ctx, rows, kind, tid)
-    _investments(ctx, rows, tid)
-    _balance(ctx, rows, origin, tid if not is_card else "")
+    all_rows = sorted((r for g in groups for r in g["rows"]), key=lambda r: r["pos"])
+    holders, tit = _holders(ctx, all_rows, leitura)
+    ctx.holders = holders
 
-    for r in rows:
+    # As datas do cartão vêm antes: o pagamento no extrato da conta precisa delas para achar a fatura certa
+    for g in groups:
+        card = ctx.card(g["tid"]) if g["kind"] == "cartao" else None
+        if card is not None and card.get("_inferir"):
+            _infer_card_days(ctx, card, [r for r in g["rows"] if not r["erro"]], g["origin"])
+
+    for g in groups:
+        rows, kind, tid, origin = g["rows"], g["kind"], g["tid"], g["origin"]
+        is_card = kind == "cartao"
+        card = ctx.card(tid) if is_card else None
+        acc = None if is_card else ctx.account(tid)
+        valid = [r for r in rows if not r["erro"]]
+        max_d = max((r["d"] for r in valid), default=today.isoformat())
+
+        due = _file_due(origin) if is_card and card is not None else None
+        ctx.file_due = due
+        if due and ("cartao:" + tid) not in ctx.props and (int(card.get("venc") or 0) != due.day or _day_gap(int(card.get("fecha") or 0), _nubank_close(due).day) > 3):
+            a = ctx.adj_of("datas:" + tid)
+            fecha, venc = int(a.get("fecha") or _nubank_close(due).day), int(a.get("venc") or due.day)
+            ok = ctx.propose("datas:" + tid, "datas", f"Corrigir as datas do cartão {card['nome']}",
+                             f"O cartão está com fechamento no dia {card.get('fecha')} e vencimento no dia {card.get('venc')}, mas esta fatura "
+                             f"vence em {due.strftime('%d/%m/%Y')}. As faturas e os pagamentos passam a ser agrupados pelas datas certas.",
+                             {"id": tid, "fecha": fecha, "venc": venc},
+                             [{"k": "fecha", "label": "Dia de fechamento", "tipo": "number", "valor": fecha},
+                              {"k": "venc", "label": "Dia de vencimento", "tipo": "number", "valor": venc}])
+            if ok:
+                card["fecha"], card["venc"] = fecha, venc
+
+        for r in rows:
+            r["id"] = _row_id(file_id, r.get("ext") or "", r["pos"])
+            r["tags"], r["notas"], r["extra"], r["atualiza"], r["cria"] = [], [], {}, [], []
+            r["props"] = []
+            if r["erro"]:
+                r.update(tipo=None, cat=None, sub="", desc=r["banco"] or "—")
+                continue
+            party = _party(r)
+            if not party["dir"] and holders and not is_card:
+                nome = _name_like(r["banco"])
+                if nome and same_person(nome, holders):
+                    party.update(dir="out" if r["v"] < 0 else "in", nome=nome)
+            r["party"] = party
+            r["desc"] = friendly(r["banco"], party)
+            r["conta"] = None if is_card else tid
+            r["cartao"] = tid if is_card else None
+            if is_card:
+                _classify_card_row(ctx, r, card, valid, max_d)
+            else:
+                _classify_account_row(ctx, r, acc, holders, valid)
+
+        if due:
+            for r in rows:
+                if not r["erro"] and r.get("tipo") != "pagamento_fatura":
+                    r["extra"].setdefault("fat", f"{tid}:{due.isoformat()[:7]}")
+
+    ctx.file_accounts = {g["tid"] for g in groups if g["kind"] == "conta"}
+    for g in groups:
+        _dedupe(ctx, g["rows"], g["kind"], g["tid"])
+        ctx.file_T.extend(_as_tx(r) for r in g["rows"] if r.get("acao") == "criar")
+    _pair_transfers(ctx, all_rows)
+    for g in groups:
+        _refunds(ctx, g["rows"], g["kind"], g["tid"])
+    _installments_future(ctx, all_rows)
+    for g in groups:
+        _recurrences(ctx, g["rows"], g["kind"], g["tid"])
+    _investments(ctx, all_rows)
+    _balance(ctx, all_rows, {g["tid"]: g["origin"] for g in groups if g["kind"] == "conta"})
+
+    for r in all_rows:
         if r.get("acao") == "criar":
             for pid in r["props"]:
                 ctx.use(pid)
@@ -579,24 +571,36 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
     order = {"conta": 0, "cartao": 1, "datas": 1, "categoria": 2, "ativo": 3, "serie": 4, "parcelas": 5, "ajuste": 6}
     props.sort(key=lambda p: (order.get(p["tipo"], 9), p["titulo"]))
 
-    cnt = Counter(r.get("situacao") for r in rows)
+    valid = [r for r in all_rows if not r["erro"]]
+    cnt = Counter(r.get("situacao") for r in all_rows)
+    alvos = []
+    for g in groups:
+        pool = ctx.cards if g["kind"] == "cartao" else ctx.accounts
+        ent = ctx.card(g["tid"]) if g["kind"] == "cartao" else ctx.account(g["tid"])
+        alvos.append({"tipo": g["kind"], "id": g["tid"], "novo": not any(x["id"] == g["tid"] for x in pool),
+                      "nome": (ent or {}).get("nome") or "—", "linhas": len(g["rows"])})
     return {
         **base, "mapeado": True, "precisa_alvo": False,
-        "alvo": {"tipo": kind, "id": tid, "novo": not any(x["id"] == tid for x in (ctx.cards if is_card else ctx.accounts))},
-        "titular": {"nomes": holders, "inferido": bool(opts.get("titular") is None and not _settings_holders(ctx) and holders),
-                    "candidatos": _holder_candidates(rows)},
-        "linhas": [_public_row(r) for r in rows],
+        "alvo": alvos[0], "alvos": alvos,
+        "titular": tit,
+        "linhas": [_public_row(r) for r in all_rows],
         "propostas": [_public_prop(p) for p in props],
-        "resumo": {"lidos": len(rows), "novos": cnt["novo"], "duplicados": cnt["duplicado"], "revisar": cnt["revisar"],
+        "resumo": {"lidos": len(all_rows), "novos": cnt["novo"], "duplicados": cnt["duplicado"], "revisar": cnt["revisar"],
                    "invalidos": cnt["inválido"], "previstos": cnt["previsto"],
                    "periodo": [min((r["d"] for r in valid), default=None), max((r["d"] for r in valid), default=None)]},
-        "_rows": rows, "_props": props,
+        "_rows": all_rows, "_props": props,
     }
+
+
+def _as_tx(r: dict) -> dict:
+    """Linha aceita deste arquivo no formato de lançamento, para as outras origens do arquivo a enxergarem."""
+    return {"id": r["id"], "tipo": r.get("tipo"), "conta": r.get("conta"), "cartao": r.get("cartao"), "d": r["d"], "desc": r.get("desc", ""),
+            "v": r.get("v_conta", r["v"]) if r.get("tipo") == "pagamento_fatura" else r["v"], "st": "confirmado", "_row": r}
 
 
 def _public_row(r: dict) -> dict:
     keys = ("pos", "id", "d", "dc", "desc", "banco", "v", "ext", "tipo", "cat", "sub", "conta", "cartao", "situacao", "acao",
-            "motivo", "tags", "notas", "match", "erro", "raw_d", "raw_v", "futuro", "explic")
+            "motivo", "tags", "notas", "match", "erro", "raw_d", "raw_v", "futuro", "explic", "provavel")
     return {k: r.get(k) for k in keys if k in r}
 
 
@@ -615,33 +619,113 @@ def _settings_holders(ctx: Ctx) -> list[str]:
     return names
 
 
-def _holder_candidates(rows: list[dict]) -> list[str]:
-    c = Counter(r["party"]["nome"] for r in rows if r.get("party") and r["party"].get("nome"))
-    return [n for n, _ in c.most_common(8)]
+def _name_like(text: str) -> str | None:
+    """Nome de pessoa num texto como 'Joao Pereira da Silva' ou '00000000000 Joao Pereira D' (sem o CPF)."""
+    for part in reversed([x.strip() for x in re.split(r"\s+[-—]\s+", text or "") if x.strip()]):
+        s = re.sub(r"^[\d.\-/*•\s]+", "", part).strip()
+        if not s or re.search(r"\b(pix|ted|doc|transf\w*|pagamento|compra|saque|deposito|tarifa|resgate|aplicacao|boleto|fatura)\b", _nn(s)):
+            continue
+        words = s.split()
+        if len(words) >= 2 and all(re.fullmatch(r"[A-Za-zÀ-ÿ'.]+", w) for w in words):
+            return _title(s)
+    return None
 
 
-def _holders(ctx: Ctx, rows: list[dict]) -> list[str]:
+def _party(r: dict) -> dict:
+    """Contraparte de uma transferência: pelo texto e, quando o próprio banco classificou a linha como
+    transferência (coluna de categoria), pelo nome que aparece na descrição."""
+    p = parse_party(r["banco"])
+    if not p["dir"] and r.get("cat_banco") and re.search(r"\btransf", _nn(r["cat_banco"])) and r.get("v") is not None:
+        nome = _name_like(r["banco"])
+        if nome:
+            p.update(dir="out" if r["v"] < 0 else "in", nome=nome)
+    return p
+
+
+def _holders(ctx: Ctx, rows: list[dict], leitura=None) -> tuple[list[str], dict]:
+    """Nome do titular, usado para reconhecer transferências entre contas suas.
+
+    Só é deduzido com prova: o mesmo nome dos dois lados de uma transferência entre duas contas
+    (no próprio arquivo ou com uma conta já importada), transferência para uma conta sua já cadastrada,
+    texto de mesma titularidade ou o nome no cabeçalho do extrato. Alguém que só manda e recebe
+    dinheiro (um amigo que divide a conta) não vira titular: aparece apenas como sugestão."""
+    score: dict[str, float] = defaultdict(float)
+    label: dict[str, str] = {}
+    seen: Counter = Counter()
+    why: dict[str, str] = {}
+
+    def key(name: str) -> str:
+        for k, lb in label.items():
+            if same_person(name, [lb]) or same_person(lb, [name]):
+                if len(name) > len(lb):
+                    label[k] = name
+                return k
+        k = _nn(name)
+        label[k] = name
+        return k
+
+    moves: dict[float, list[tuple]] = defaultdict(list)
+    parties = []
+    for r in rows:
+        if r.get("erro") or r.get("v") is None:
+            continue
+        p = _party(r)
+        acct = r.get("_tid") if r.get("_kind") == "conta" else None
+        if acct:
+            moves[round(abs(r["v"]), 2)].append((acct, r["v"], _d(r["d"]), p["nome"] if p["dir"] else None, r))
+        if p["nome"] and p["dir"]:
+            parties.append((r, p, acct))
+    for t in ctx.T:
+        if t.get("conta") and t.get("tipo") in ("transferencia", "receita", "despesa") and t.get("st") != "cancelado" and t.get("v"):
+            p = parse_party(t.get("banco") or t.get("desc") or "")
+            moves[round(abs(t["v"]), 2)].append((t["conta"], t["v"], _d(t["d"]), p["nome"] if p["dir"] else None, None))
+
+    dirs: dict[str, set] = defaultdict(set)
+    for r, p, acct in parties:
+        k = key(p["nome"])
+        seen[k] += 1
+        dirs[k].add(p["dir"])
+        if re.search(RE_SAME, _nn(r["banco"])):
+            score[k] += 4
+            why.setdefault(k, "o extrato diz que a transferência é de mesma titularidade")
+        if p.get("cc") and acct and ctx.find_account(None, None, exclude={acct}, cc=p["cc"]):
+            score[k] += 4
+            why.setdefault(k, "há transferências desse nome para uma conta sua já cadastrada")
+        if not acct:
+            continue
+        best = 0.0
+        for o_acct, o_v, o_d, o_name, o_row in moves[round(abs(r["v"]), 2)]:
+            if o_acct == acct or abs(o_v + r["v"]) >= 0.005 or abs((o_d - _d(r["d"])).days) > 2:
+                continue
+            if o_name and (same_person(o_name, [p["nome"]]) or same_person(p["nome"], [o_name])):
+                best = max(best, 4.0)
+            elif not o_name:
+                best = max(best, 1.5)
+        if best:
+            score[k] += best
+            why.setdefault(k, "o mesmo valor sai de uma conta sua e entra em outra, com esse nome")
+    titular_doc = (leitura.origem.get("titular") if leitura is not None else None) or None
+    if titular_doc:
+        k = key(_title(titular_doc))
+        score[k] += 5
+        why[k] = "o nome está no cabeçalho do extrato"
+    for k, ds in dirs.items():
+        if len(ds) == 2:
+            score[k] += 0.5
+
+    ranked = sorted(label, key=lambda k: (-score[k], -seen[k], label[k]))
+    candidatos = [label[k] for k in ranked][:8]
     given = ctx.opts.get("titular")
     if given is not None:
-        return [n.strip() for n in str(given).split(";") if n.strip()]
+        return [n.strip() for n in str(given).split(";") if n.strip()], {"nomes": [n.strip() for n in str(given).split(";") if n.strip()],
+                                                                         "inferido": False, "candidatos": candidatos}
     names = _settings_holders(ctx)
     if names:
-        return names
-    # Sem nome cadastrado: quem aparece mandando e recebendo transferências é, quase sempre, o próprio titular
-    out, inn = Counter(), Counter()
-    for r in rows:
-        if r.get("erro"):
-            continue
-        p = parse_party(r["banco"])
-        if p["nome"] and p["dir"] == "out":
-            out[_nn(p["nome"])] += 1
-        elif p["nome"] and p["dir"] == "in":
-            inn[_nn(p["nome"])] += 1
-    both = [n for n in out if n in inn]
-    if len(both) == 1:
-        orig = next(parse_party(r["banco"])["nome"] for r in rows if not r.get("erro") and _nn(parse_party(r["banco"])["nome"] or "") == both[0])
-        return [orig]
-    return []
+        return names, {"nomes": names, "inferido": False, "candidatos": candidatos}
+    top = score[ranked[0]] if ranked else 0
+    chosen = [k for k in ranked if score[k] >= 4 and score[k] >= top / 2]
+    nomes = [label[k] for k in chosen]
+    return nomes, {"nomes": nomes, "inferido": bool(nomes), "motivo": why.get(chosen[0]) if chosen else None, "candidatos": candidatos}
 
 
 # ----- destino -----
@@ -652,7 +736,7 @@ def _resolve_target(ctx: Ctx, origin: dict, alvo: str) -> tuple[str, str] | None
         return ("conta", alvo) if any(a["id"] == alvo for a in ctx.accounts) else None
     if alvo == "nova" or origin.get("tipo") == "conta":
         if alvo != "nova":
-            found = ctx.find_account(origin.get("chave"), origin.get("inst"))
+            found = ctx.find_account(origin.get("chave"), origin.get("inst"), cc=origin.get("cc"))
             if found:
                 return "conta", found["id"]
         chave = origin.get("chave") if alvo != "nova" else f"manual:{ctx.file_id}"
@@ -673,8 +757,13 @@ def _resolve_target(ctx: Ctx, origin: dict, alvo: str) -> tuple[str, str] | None
         inst = origin.get("inst") or "Banco"
         chave = origin.get("chave") or f"{bank_key(inst)}:cartao"
         cid = "card-" + _h(chave)[:8]
+        fins = origin.get("fins") or []
         _propose_card(ctx, cid, chave, inst, "credito", liq=None, fixo=True, origin=origin,
-                      motivo=f"Fatura de cartão de crédito identificada no arquivo ({inst}).")
+                      motivo=f"Fatura de cartão de crédito identificada no arquivo ({inst}"
+                             + (f", cartões final {' e '.join(fins)}" if len(fins) > 1 else "") + ").")
+        p = ctx.props.get("cartao:" + cid)
+        if p:
+            p["fixo"] = p["marcado"] = True
         return "cartao", cid
     return None
 
@@ -724,7 +813,17 @@ def _infer_card_days(ctx: Ctx, card: dict, rows: list[dict], origin: dict) -> No
         ctx.props["cartao:" + card["id"]]["detalhe"] += (f" Vence no dia {due.day} (data do nome do arquivo); compras até o dia {card['fecha']} "
                                                          f"entram na fatura do mês.")
         return
-    dates = sorted(r["d"] for r in rows if r["v"] is not None and r["v"] < 0 and not detect_installment(r["banco"], True))
+    paid = _days_from_payments(rows)
+    if paid:
+        card["fecha"], card["venc"], n = paid
+        for f in ctx.props["cartao:" + card["id"]]["campos"]:
+            if f["k"] in ("fecha", "venc"):
+                f["valor"] = card[f["k"]]
+        ctx.props["cartao:" + card["id"]]["detalhe"] += (
+            f" Fecha {'no fim do mês' if card['fecha'] == 31 else 'no dia ' + str(card['fecha'])}: {n} pagamentos são a soma exata das compras de uma fatura. "
+            f"Vencimento no dia {card['venc']}, estimado pelos dias em que você paga: confira.")
+        return
+    dates = sorted(r["d"] for r in rows if r["v"] is not None and r["v"] < 0 and not _inst_of(r, True))
     if not dates:
         return
     last = _d(dates[-1])
@@ -743,6 +842,38 @@ def _infer_card_days(ctx: Ctx, card: dict, rows: list[dict], origin: dict) -> No
         if f["k"] == "venc":
             f["valor"] = venc
     ctx.props["cartao:" + card["id"]]["detalhe"] += " Fechamento e vencimento estimados pelas datas da fatura: confira."
+
+
+def _days_from_payments(rows: list[dict]) -> tuple[int, int, int] | None:
+    """(fechamento, vencimento, pagamentos que bateram) de um arquivo com várias faturas, ou None sem prova suficiente.
+
+    Testa cada dia de fechamento: no certo, o pagamento é a soma exata das compras da última fatura fechada antes dele."""
+    pays, buys = [], []
+    for r in rows:
+        if r["v"] is None:
+            continue
+        paid = r["v"] > 0 and re.search(RE_CARD_PAY_IN, _nn(r["banco"]))
+        (pays if paid else buys).append((_d(r["d"]), round(r["v"] * 100) if paid else -round(r["v"] * 100)))
+    best: tuple[int, int, int] | None = None
+    for day in range(1, 32):
+        def close(y: int, m: int) -> date:
+            return date(y, m, min(day, calendar.monthrange(y, m)[1]))
+        hits, total, late = 0, 0, (-1, 0)
+        for d, v in pays:
+            prev = add_months(date(d.year, d.month, 1), -1)
+            end = close(d.year, d.month) if close(d.year, d.month) < d else close(prev.year, prev.month)
+            before = add_months(date(end.year, end.month, 1), -1)
+            due = sum(x for b, x in buys if close(before.year, before.month) < b <= end)
+            if due <= 0:
+                continue  # fatura de antes do arquivo
+            total += 1
+            if due == v:
+                hits += 1
+                late = max(late, ((d - end).days, d.day))
+        # Empate: fica o dia maior (o fim do mês, quando ele também serve)
+        if hits >= 2 and hits / total >= 0.6 and (best is None or hits >= best[2]):
+            best = (day, late[1], hits)
+    return best
 
 
 def _file_due(origin: dict) -> date | None:
@@ -796,7 +927,7 @@ def _classify_card_row(ctx: Ctx, r: dict, card: dict | None, rows: list[dict], m
             r["explic"] = ("Quita a fatura. A conta que pagou fica em branco e é preenchida quando você importar o extrato "
                            "dessa conta (ou indique em \"Conta que paga\" no cartão).")
         return
-    inst = detect_installment(r["banco"], True)
+    inst = _inst_of(r, True)
     if inst:
         _installment(ctx, r, inst, rows, max_d, card)
         return
@@ -810,13 +941,30 @@ def _classify_card_row(ctx: Ctx, r: dict, card: dict | None, rows: list[dict], m
     _expense(ctx, r)
 
 
+def _inst_of(r: dict, card: bool) -> tuple[int, int, str] | None:
+    """Parcela n de total: pelo texto ("Parcela 2/6") ou pelas colunas de parcela do arquivo."""
+    found = detect_installment(r["banco"], card)
+    if found:
+        return found
+    if r.get("parc"):
+        n, total = r["parc"]
+        return n, total, clean_description(r["banco"])
+    return None
+
+
 def _installment(ctx: Ctx, r: dict, inst: tuple, rows: list[dict], max_d: str, card: dict | None) -> None:
     n, total, base = inst
     d = _d(r["d"])
-    plain = [x["d"] for x in rows if x["v"] is not None and not detect_installment(x["banco"], True)]
+    plain = [x["d"] for x in rows if x["v"] is not None and not _inst_of(x, True)]
     period_start = _d(min(plain)) if plain else _d(max_d) - timedelta(days=31)
+    one_invoice = not plain or (_d(max(plain)) - _d(min(plain))).days <= 40
+    # Outras parcelas da mesma compra no arquivo com datas diferentes: as datas são de lançamento, não da compra
+    mk = merchant_key(base) or _nn(base)
+    sibs = [x for x in rows if x is not r and x.get("v") is not None and (_inst_of(x, True) or (0, 0, ""))[1] == total
+            and (_inst_of(x, True) or (0, 0, ""))[0] != n and (merchant_key(_inst_of(x, True)[2]) or _nn(_inst_of(x, True)[2])) == mk]
+    one_invoice = one_invoice and not any(x["d"] != r["d"] for x in sibs)
     # O Nubank lança cada parcela na data de início do ciclo da fatura; outros bancos repetem a data da compra
-    if r["cartao"] and not getattr(ctx, "file_due", None) and d < period_start - timedelta(days=3) and n > 1:
+    if r["cartao"] and not ctx.file_due and one_invoice and d < period_start - timedelta(days=3) and n > 1:
         dc = d  # o banco informou a data da compra: a parcela n cai n-1 meses depois
         d = add_months(dc, n - 1)
     else:
@@ -831,6 +979,8 @@ def _installment(ctx: Ctx, r: dict, inst: tuple, rows: list[dict], max_d: str, c
     r["d"], r["dc"] = d.isoformat(), dc.isoformat()
     r["extra"].update(parc=f"{n}/{total}", pai=pai)
     r["parcela"] = (n, total, pai)
+    ctx.inst_rows.append({"pai": pai, "parc": f"{n}/{total}", "cartao": r.get("cartao"), "conta": None if r.get("cartao") else r.get("conta"),
+                          "v": r["v"], "d": r["d"], "dc": r["dc"], "desc": r["desc"]})
     if r["v"] < 0:
         _expense(ctx, r)
     else:
@@ -844,7 +994,7 @@ def _installment_family(ctx: Ctx, src: str, desc: str, n: int, total: int, v: fl
     mesmo número de parcelas, valor igual (o banco às vezes ajusta centavos) e primeira parcela em datas próximas."""
     mk = merchant_key(desc) or _nn(desc)
     best = None
-    for t in ctx.T:
+    for t in ctx.T + ctx.inst_rows:
         if not t.get("pai") or not t.get("parc") or (t.get("cartao") or t.get("conta")) != src or t.get("st") == "cancelado":
             continue
         try:
@@ -965,7 +1115,7 @@ def _classify_account_row(ctx: Ctx, r: dict, acc: dict | None, holders: list[str
             r["cartao"] = card["id"]
             r["tags"].append("débito")
 
-    inst_parc = detect_installment(r["banco"], False)
+    inst_parc = _inst_of(r, False)
     if inst_parc and r["v"] < 0:
         _installment(ctx, r, inst_parc, rows, max(x["d"] for x in rows if x["d"]), None)
     elif r["v"] < 0:
@@ -1024,13 +1174,15 @@ def _classify_investment(ctx: Ctx, r: dict, nn: str, party: dict, inst: str) -> 
         mov = "aporte" if r["v"] < 0 else "resgate"
         r["investimento"] = {"produto": "Corretora", "classe": "Corretora", "inst": broker, "mov": mov}
     elif product and (re.search(RE_APL, nn) or re.search(RE_RESG, nn) or product[0] in ("Caixinha", "RDB", "CDB", "LCI", "LCA", "Aplicação automática", "Poupança", "Tesouro Direto")):
-        mov = "resgate" if (re.search(RE_RESG, nn) or (r["v"] > 0 and not re.search(RE_APL, nn))) else "aporte"
-        r["investimento"] = {"produto": product[0], "classe": product[1], "inst": inst, "mov": mov}
-    elif re.search(r"\b(aplicacao|resgate)\b", nn) and not party.get("dir"):
-        mov = "resgate" if re.search(RE_RESG, nn) else "aporte"
-        r["investimento"] = {"produto": "Aplicações", "classe": "Renda fixa", "inst": inst, "mov": mov}
+        r["investimento"] = {"produto": product[0], "classe": product[1], "inst": inst, "mov": "aporte" if r["v"] < 0 else "resgate"}
+    elif (re.search(r"\b(aplicacao|resgate)\b", nn) or re.search(r"\b(investimentos?|aplicac\w*|resgate\w*)\b", _nn(r.get("cat_banco") or ""))) and not party.get("dir"):
+        r["investimento"] = {"produto": "Aplicações", "classe": "Renda fixa", "inst": inst, "mov": "aporte" if r["v"] < 0 else "resgate"}
     else:
         return False
+    said = "resgate" if re.search(RE_RESG, nn) else "aporte" if re.search(RE_APL, nn) else None
+    if said and said != r["investimento"]["mov"]:
+        r["notas"].append("O texto diz " + ("resgate" if said == "resgate" else "aplicação") + ", mas o dinheiro "
+                          + ("saiu da conta: é uma aplicação." if r["v"] < 0 else "entrou na conta: é um resgate."))
     inv = r["investimento"]
     r.update(tipo="aporte" if inv["mov"] == "aporte" else "resgate", cat="invest", sub="")
     r["tags"].append("investimento")
@@ -1043,6 +1195,8 @@ def _classify_investment(ctx: Ctx, r: dict, nn: str, party: dict, inst: str) -> 
 # ----- duplicados -----
 def _dedupe(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
     seen_ext: set[str] = set()
+    fuzzy_used: set[str] = getattr(ctx, "fuzzy_used", set())
+    ctx.fuzzy_used = fuzzy_used
     for r in rows:
         if r["erro"]:
             r.update(situacao="inválido", acao="ignorar", motivo=r["erro"])
@@ -1071,9 +1225,12 @@ def _dedupe(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
                 r.update(situacao="duplicado", acao="ignorar", match=ex["id"], motivo="Parcela já registrada")
                 continue
         if r.get("tipo") == "pagamento_fatura" and r.get("cartao"):
-            ex = next((t for t in ctx.T if t.get("tipo") == "pagamento_fatura" and t.get("cartao") == r["cartao"]
+            ex = next((t for t in ctx.T + ctx.file_T if t.get("tipo") == "pagamento_fatura" and t.get("cartao") == r["cartao"]
                        and abs(abs(t.get("v") or 0) - abs(r["v"])) < 0.005 and abs((_d(t["d"]) - _d(r["d"])).days) <= 5
                        and t.get("st") != "cancelado"), None)
+            if ex and ex.get("_row"):
+                r.update(situacao="duplicado", acao="ignorar", motivo="O mesmo pagamento aparece no extrato da conta, neste arquivo")
+                continue
             if ex and not ex.get("conta") and r.get("conta"):
                 r.update(situacao="previsto", acao="conciliar", match=ex["id"], conta_pag=r["conta"],
                          motivo="Pagamento que veio da fatura do cartão: passa a debitar esta conta")
@@ -1085,10 +1242,31 @@ def _dedupe(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
         if r.get("pular"):
             r.update(situacao="novo", acao="ignorar", motivo=r["pular"])
             continue
+        if kind == "cartao" and r.get("tipo") == "pagamento_fatura" and r.get("conta"):
+            # O extrato da conta está neste arquivo e não traz este pagamento (ou ele é anterior ao saldo inicial da conta):
+            # debitar aqui tiraria da conta um dinheiro que o extrato não mostra saindo
+            acc = ctx.account(r["conta"]) or {}
+            known = any(a["id"] == acc.get("id") for a in ctx.accounts)
+            if r["conta"] in ctx.file_accounts or (known and r["d"] <= (acc.get("ref") or "")):
+                r["conta"] = None
+                r["explic"] = "Quita a fatura. O extrato da conta não mostra este pagamento, então nenhuma conta é debitada."
         v_src = r.get("v_conta", r["v"])
         src_key = "conta" if r.get("v_conta") is not None or kind == "conta" else "cartao"
         src_id = r["conta"] if src_key == "conta" else r["cartao"]
-        cands = [t for t in ctx.T if t.get(src_key) == src_id and not t.get("ext") and t.get("st") != "cancelado"
+        # Mesmo lançamento vindo de outro arquivo (ex.: o CSV do banco e depois a exportação de um agregador,
+        # ou o OFX e o CSV da mesma conta): mesma origem, mesmo valor, data próxima e descrição parecida
+        win = 3 if src_key == "cartao" else 2
+        other = [t for t in ctx.T if src_id and t.get(src_key) == src_id and t.get("ext") and t.get("arq") and t.get("arq") != ctx.filename
+                 and t.get("st") != "cancelado" and t["id"] not in fuzzy_used and abs((t.get("v") or 0) - v_src) < 0.005
+                 and abs((_d(t["d"]) - _d(r["d"])).days) <= win]
+        other = [t for t in other if similarity(t.get("desc", "") + " " + t.get("banco", ""), r["desc"] + " " + r["banco"]) >= 0.3 or t["d"] == r["d"]]
+        if other:
+            best = max(other, key=lambda t: (t["d"] == r["d"], similarity(t.get("desc", ""), r["desc"]), -abs((_d(t["d"]) - _d(r["d"])).days)))
+            fuzzy_used.add(best["id"])
+            r.update(situacao="duplicado", acao="ignorar", match=best["id"], provavel=True,
+                     motivo=f"Provavelmente já importado de {best['arq']}: \"{best.get('desc')}\" de {_d(best['d']).strftime('%d/%m')}")
+            continue
+        cands = [t for t in ctx.T if src_id and t.get(src_key) == src_id and not t.get("ext") and t.get("st") != "cancelado"
                  and abs((t.get("v") or 0) - v_src) < 0.005 and abs((_d(t["d"]) - _d(r["d"])).days) <= 2]
         if cands:
             best = max(cands, key=lambda t: (similarity(t.get("desc", ""), r["desc"]), -abs((_d(t["d"]) - _d(r["d"])).days)))
@@ -1128,10 +1306,16 @@ def _refunds(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
                 r["explic"] = "Crédito/estorno sem compra correspondente encontrada: reduz os gastos da categoria."
         elif r.get("quer_reembolso") and r["v"] >= 5:
             d0 = _d(r["d"])
+            who = (r.get("party") or {}).get("nome")
+
+            def same_party(x: dict) -> bool:
+                other = (x.get("party") or parse_party(x.get("banco") or x.get("desc") or "")).get("nome")
+                return not who or not other or same_person(who, [other]) or same_person(other, [who])
+
             cands = [t for t in ctx.T if t.get("tipo") == "despesa" and t.get("st") != "cancelado" and abs((t.get("v") or 0) + r["v"]) < 0.005
-                     and timedelta(0) <= d0 - _d(t["d"]) <= timedelta(days=30)]
+                     and timedelta(0) <= d0 - _d(t["d"]) <= timedelta(days=30) and same_party(t)]
             cands += [x for x in rows if x is not r and x.get("acao") == "criar" and x.get("tipo") == "despesa"
-                      and abs(x["v"] + r["v"]) < 0.005 and timedelta(0) <= d0 - _d(x["d"]) <= timedelta(days=30)]
+                      and abs(x["v"] + r["v"]) < 0.005 and timedelta(0) <= d0 - _d(x["d"]) <= timedelta(days=30) and same_party(x)]
             if len(cands) == 1:
                 o = cands[0]
                 r.update(tipo="estorno", cat=o.get("cat") or "semcat", sub=o.get("sub") or "")
@@ -1149,7 +1333,9 @@ def _installments_future(ctx: Ctx, rows: list[dict]) -> None:
             continue
         n, total, pai = r["parcela"]
         for k in range(n + 1, total + 1):
-            if any(t.get("pai") == pai and t.get("parc") == f"{k}/{total}" for t in ctx.T):
+            if any(t.get("pai") == pai and t.get("parc") == f"{k}/{total}" for t in ctx.T + ctx.inst_rows):
+                continue
+            if any(f[3] == pai and f[1] == k for f in future):
                 continue
             future.append((r, k, total, pai))
     if not future:
@@ -1172,10 +1358,38 @@ def _installments_future(ctx: Ctx, rows: list[dict]) -> None:
 # ----- transferências próprias: o outro lado -----
 def _pair_transfers(ctx: Ctx, rows: list[dict]) -> None:
     tids = Counter(t.get("tid") for t in ctx.T if t.get("tid"))
+    file_accounts = {r["_tid"] for r in rows if r.get("_kind") == "conta"}
+    paired: set[str] = set()
+
+    def own(x: dict) -> bool:
+        return x.get("acao") == "criar" and x.get("tipo") == "transferencia" and x.get("cat") == "transf"
+
     for r in rows:
-        if r.get("acao") != "criar" or r.get("tipo") != "transferencia" or r.get("cat") != "transf":
+        if not own(r) or r["id"] in paired:
             continue
         d0 = _d(r["d"])
+        # 1. O outro lado está neste mesmo arquivo (arquivo com várias contas): liga os dois. Uma entrada ou saída
+        #    sem nome do outro lado, com o mesmo valor e na mesma data, também é a transferência entre as suas contas.
+        mates = [x for x in rows if x is not r and x["id"] not in paired and x.get("acao") == "criar" and x.get("_kind") == "conta"
+                 and x.get("conta") and x.get("conta") != r.get("conta") and abs((x.get("v") or 0) + r["v"]) < 0.005
+                 and abs((_d(x["d"]) - d0).days) <= 2 and not x.get("investimento") and x.get("tipo") in ("transferencia", "receita", "despesa")
+                 and (own(x) or not (x.get("party") or {}).get("nome") or same_person(x["party"]["nome"], ctx.holders))]
+        if mates:
+            x = min(mates, key=lambda m: (not own(m), abs((_d(m["d"]) - d0).days)))
+            tid = "TR-" + _h(r["id"])[:6].upper()
+            for a, b in ((r, x), (x, r)):
+                a["extra"]["tid"] = tid
+                a.pop("outra_conta", None)
+                a.pop("quer_reembolso", None)
+                if not own(a):
+                    a.update(tipo="transferencia", cat="transf", sub="")
+                    a["tags"].append("mesma titularidade")
+                acc = ctx.account(b["conta"])
+                a["explic"] = (f"Transferência entre contas suas: {'sai daqui e entra' if a['v'] < 0 else 'entra aqui e sai'} em "
+                               f"{(acc or {}).get('nome', 'outra conta')} (as duas pontas estão neste arquivo). Não conta como receita nem despesa.")
+            paired |= {r["id"], x["id"]}
+            continue
+        # 2. O outro lado já foi importado de outro arquivo
         other = next((t for t in ctx.T if t.get("tipo") == "transferencia" and t.get("conta") and t.get("conta") != r["conta"]
                       and abs((t.get("v") or 0) + r["v"]) < 0.005 and abs((_d(t["d"]) - d0).days) <= 3
                       and (not t.get("tid") or tids[t.get("tid")] == 1)), None)
@@ -1186,7 +1400,8 @@ def _pair_transfers(ctx: Ctx, rows: list[dict]) -> None:
                 r["atualiza"].append({"id": other["id"], "set": {"tid": tid}})
             r["explic"] = f"Transferência entre contas suas, ligada ao lançamento de {_d(other['d']).strftime('%d/%m')} na outra conta."
             r.pop("outra_conta", None)
-        elif r.get("outra_conta"):
+        elif r.get("outra_conta") and r["outra_conta"] not in file_accounts:
+            # 3. Conta sua que não está no arquivo: registra o outro lado nela
             acc = ctx.account(r["outra_conta"])
             r["cria"].append({"id": "tx-" + _h(r["id"], "par")[:14], "d": r["d"], "desc": r["desc"], "tipo": "transferencia", "v": -r["v"],
                               "m": (acc or {}).get("m", "BRL"), "conta": r["outra_conta"], "cat": "transf", "st": "confirmado", "og": "importacao", "tid": tid})
@@ -1265,7 +1480,7 @@ def _recurrences(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
 
 
 # ----- investimentos -----
-def _investments(ctx: Ctx, rows: list[dict], tid: str) -> None:
+def _investments(ctx: Ctx, rows: list[dict]) -> None:
     agg: dict[str, dict] = {}
     for r in rows:
         inv = r.get("investimento")
@@ -1309,7 +1524,8 @@ def _investments(ctx: Ctx, rows: list[dict], tid: str) -> None:
 
 
 # ----- saldo -----
-def _balance(ctx: Ctx, rows: list[dict], origin: dict, tid: str) -> None:
+def _balance(ctx: Ctx, rows: list[dict], origins: dict[str, dict]) -> None:
+    """Saldo inicial das contas novas e ajuste das existentes, pelos saldos que o arquivo informa (por conta)."""
     legs: dict[str, list[tuple[str, float]]] = defaultdict(list)
     for r in rows:
         if r.get("acao") == "conciliar" and r.get("conta_pag"):
@@ -1330,16 +1546,28 @@ def _balance(ctx: Ctx, rows: list[dict], origin: dict, tid: str) -> None:
         a = ctx.adj_of(p["id"])
         first = min((d for d, _ in created), default=today)
         ref = (_d(first) - timedelta(days=1)).isoformat()
-        is_target = aid == tid
+        origin = origins.get(aid) or {}
         if a.get("saldo_atual") not in (None, ""):
             si = float(a["saldo_atual"]) - sum(v for d, v in created if d <= today)
             how = "calculado a partir do saldo atual informado"
-        elif is_target and origin.get("saldo_ini") is not None:
+        elif origin.get("saldo_ini") is not None:
             si, ref = origin["saldo_ini"], origin.get("data_saldo_ini") or ref
             how = "saldo anterior informado no extrato"
-        elif is_target and origin.get("saldo_fim") is not None:
+        elif origin.get("saldo_fim") is not None:
             si = origin["saldo_fim"] - sum(v for d, v in created if d <= (origin.get("data_saldo_fim") or "9999"))
             how = "calculado pelo saldo final do extrato"
+        elif created:
+            # Sem saldo no arquivo: o menor saldo inicial que não deixa a conta negativa em nenhum dia
+            day: dict[str, float] = defaultdict(float)
+            for d, v in created:
+                if d <= today:
+                    day[d] += v
+            run = low = 0.0
+            for d in sorted(day):
+                run = round(run + day[d], 2)
+                low = min(low, run)
+            si, how = abs(low), "estimado: o menor que não deixa a conta negativa; informe o saldo atual para ficar exato"
+            p["dados"]["si_est"] = True
         else:
             si, how = 0.0, None
         if ref > today:
@@ -1347,18 +1575,19 @@ def _balance(ctx: Ctx, rows: list[dict], origin: dict, tid: str) -> None:
         p["dados"]["si"], p["dados"]["ref"] = round(si, 2), ref
         p["detalhe"] = p["detalhe"].split(" Saldo inicial")[0] + (f" Saldo inicial em {_d(ref).strftime('%d/%m/%Y')}: {brl(si)} ({how})." if how else " Saldo inicial ainda desconhecido: informe o saldo atual para o app calcular.")
 
-    acc = ctx.account(tid)
-    if acc is None or ("conta:" + tid) in ctx.props or origin.get("saldo_fim") is None or not origin.get("data_saldo_fim"):
-        return
-    until = origin["data_saldo_fim"]
-    calc = float(acc.get("si") or 0) + sum(float(t.get("v") or 0) for t in ctx.T if t.get("conta") == tid and t.get("st") in ACTIVE and t["d"] <= until)
-    calc += sum(v for d, v in legs.get(tid, []) if d <= until)
-    diff = round(origin["saldo_fim"] - calc, 2)
-    if abs(diff) < 0.01:
-        return
-    ctx.propose("ajuste:" + tid, "ajuste", f"Ajustar o saldo de {acc['nome']}",
-                f"O extrato informa {brl(origin['saldo_fim'])} em {_d(until).strftime('%d/%m/%Y')} e o app calcula {brl(calc)}. "
-                f"Um ajuste de {brl(diff)} deixa os dois iguais.", {"conta": tid, "v": diff, "d": until})
+    for tid, origin in origins.items():
+        acc = ctx.account(tid)
+        if acc is None or ("conta:" + tid) in ctx.props or origin.get("saldo_fim") is None or not origin.get("data_saldo_fim"):
+            continue
+        until = origin["data_saldo_fim"]
+        calc = float(acc.get("si") or 0) + sum(float(t.get("v") or 0) for t in ctx.T if t.get("conta") == tid and t.get("st") in ACTIVE and t["d"] <= until)
+        calc += sum(v for d, v in legs.get(tid, []) if d <= until)
+        diff = round(origin["saldo_fim"] - calc, 2)
+        if abs(diff) < 0.01:
+            continue
+        ctx.propose("ajuste:" + tid, "ajuste", f"Ajustar o saldo de {acc['nome']}",
+                    f"O extrato informa {brl(origin['saldo_fim'])} em {_d(until).strftime('%d/%m/%Y')} e o app calcula {brl(calc)}. "
+                    f"Um ajuste de {brl(diff)} deixa os dois iguais.", {"conta": tid, "v": diff, "d": until})
 
 
 # ---------------------------------------------------------------------------
@@ -1530,7 +1759,7 @@ def build_changes(state: dict, result: dict, edits: dict, today: date, hora: str
         log.append("Configurado automaticamente: " + "; ".join(created))
     docs = cols.get("docs", [])
     doc = next((x for x in docs if x.get("file") == file_meta.get("id") and not x.get("del")), None)
-    alvo_nome = _alvo_nome(state, props, result["alvo"])
+    alvo_nome = ", ".join(_alvo_nome(state, props, a) for a in result.get("alvos") or [result["alvo"]])
     per_txt = f"{_d(per[0]).strftime('%d/%m/%Y')} a {_d(per[1]).strftime('%d/%m/%Y')}" if per and per[0] else "—"
     if doc:
         doc = dict(doc)

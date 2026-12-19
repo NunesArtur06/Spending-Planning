@@ -3,8 +3,6 @@ from datetime import date
 import pytest
 
 from app.services.parsers.banco_brasil import BancoDoBrasilCsvParser
-from app.services.parsers.base import MappingRequiredError
-from app.services.parsers.dynamic_csv import DynamicCustomCsvParser
 from app.services.parsers.nubank_account import NubankAccountCsvParser
 from app.services.parsers.nubank_card import NubankCardCsvParser
 from app.services.parsers.ofx_parser import UniversalOfxParser
@@ -119,38 +117,6 @@ NEWFILEUID:NONE
     assert items[1].amount == -152.10
 
 
-def test_dynamic_custom_csv_raises_mapping_required_then_parses():
-    raw_csv = (
-        "Data_Mov;Hist_Lancamento;Vlr_Doc\n"
-        "08/12/2026;MERCADO MODELO;-112,40\n"
-        "09/12/2026;REEMBOLSO;45,00\n"
-    ).encode("utf-8")
-
-    parser = DynamicCustomCsvParser()
-    with pytest.raises(MappingRequiredError) as exc_info:
-        parser.parse(raw_csv, user_id="u1", account_id="custom", filename="gen.csv")
-
-    assert exc_info.value.headers == ["Data_Mov", "Hist_Lancamento", "Vlr_Doc"]
-    assert len(exc_info.value.sample_rows) == 2
-
-    items = parser.parse(
-        raw_csv,
-        user_id="u1",
-        account_id="custom",
-        filename="gen.csv",
-        custom_mapping={
-            "delimiter": ";",
-            "date_col": "Data_Mov",
-            "description_col": "Hist_Lancamento",
-            "amount_col": "Vlr_Doc",
-            "number_format": "BR",
-        },
-    )
-    assert len(items) == 2
-    assert items[0].amount == -112.40
-    assert items[1].amount == 45.00
-
-
 # --- Casos adicionais (endurecimento) ---
 from app.services.parsers import StatementParseError, detect_preset, get_parser  # noqa: E402
 
@@ -214,18 +180,6 @@ def test_bad_date_reports_line_number():
     assert exc.value.row == 3
 
 
-def test_dynamic_csv_supports_debit_credit_columns_and_invert():
-    raw = b"Data;Historico;Debito;Credito\n01/12/2026;Mercado;50,00;\n02/12/2026;Salario;;1.500,00\n"
-    items = DynamicCustomCsvParser().parse(
-        raw,
-        user_id="u1",
-        account_id="a",
-        filename="g.csv",
-        custom_mapping={"date_col": "Data", "description_col": "Historico", "debit_col": "Debito", "credit_col": "Credito"},
-    )
-    assert [i.amount for i in items] == [-50.00, 1500.00]
-
-
 @pytest.mark.parametrize(
     ("content", "filename", "expected"),
     [
@@ -234,6 +188,8 @@ def test_dynamic_csv_supports_debit_credit_columns_and_invert():
         ('"Data","Lançamento","Detalhes","N° documento","Valor","Tipo Lançamento"\n'.encode(), "bb.csv", "bb_csv"),
         (b"OFXHEADER:100\n", "extrato.txt", "ofx"),
         (b"col1;col2;col3\n", "brb.csv", None),
+        # Instituição em cada linha (agregador): vai para o leitor automático, mesmo parecendo do BB
+        ("Descrição;Valor;Data;Descrição Complementar;Origem;Instituição;Agência;Conta\n".encode(), "document.csv", None),
     ],
 )
 def test_detect_preset(content, filename, expected):

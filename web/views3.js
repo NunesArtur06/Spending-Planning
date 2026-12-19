@@ -113,7 +113,7 @@ const fsbar = (p, cls = '') => `<div class="fsbar ${cls}"><i style="width:calc($
 function catTotals(f, to, mode) { const rows = {}; for (const t of txIn(f, to, mode === 'despesa' ? isDesp : t => t.tipo === 'receita')) rows[t.cat] = (rows[t.cat] || 0) + (mode === 'despesa' ? -tv(t) : tv(t)); return Object.entries(rows).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]); }
 const EB_OPTS = [['semana', 'Semana'], ['mes', 'Mês'], ['trimestre', 'Trimestre'], ['ano', 'Ano']];
 ACT.debper = (d, el) => { UI.dash.eb = el.value; render(); };
-ACT.goTipo = d => { const u = UI.dash, P = period(u.per, u.cf, u.ct); goTx({ tipo: d.t, de: P.f, ate: P.to }); };
+ACT.goMov = d => { const u = UI.dash, P = period(u.per, u.cf, u.ct); goTx({ mov: d.m, de: P.f, ate: P.to }); };
 ACT.goCatP = d => { const P = period(d.p || UI.dash.per, UI.dash.cf, UI.dash.ct); goTx({ cat: d.c, de: P.f, ate: P.to }); };
 ACT.nwInfo = () => {
   const u = UI.dash, P = period(u.per, u.cf, u.ct), nw = netWorthAt(P.to);
@@ -126,7 +126,7 @@ function vWelcome() {
   <div class="bento">
     <section class="panel c7"><header><h2>Comece em três passos</h2></header><div class="list">
       ${step(1, 'Cadastre suas contas', 'Conta corrente, poupança, conta digital, corretora ou dinheiro em espécie, com o saldo de uma data de referência.', `<button class="btn pri sm" data-act="accEdit">Nova conta</button>`)}
-      ${step(2, 'Importe os extratos', 'OFX de qualquer banco, CSV do Nubank (conta e cartão) e do Banco do Brasil, ou outro CSV indicando as colunas.', `<button class="btn sm" data-act="newImp">Importar</button>`)}
+      ${step(2, 'Importe os extratos', 'OFX ou CSV de qualquer banco: o app reconhece as colunas, as contas e os cartões sozinho.', `<button class="btn sm" data-act="newImp">Importar</button>`)}
       ${step(3, 'Organize', 'Revise categorias, cadastre cartões, metas, orçamentos e contas a pagar.', `<button class="btn sm" data-act="cardEdit">Novo cartão</button>`)}
     </div></section>
     <section class="panel c5"><header><h2>Quer só conhecer?</h2></header><p style="margin-top:0">Carregue seis meses de dados fictícios para explorar todas as telas. Dá para apagar tudo depois em Configurações.</p><button class="btn" data-act="dataDemo">Carregar dados de exemplo</button>
@@ -136,15 +136,16 @@ function vWelcome() {
 function vDash() {
   if (!ACCOUNTS.length && !T.length) return vWelcome();
   const u = UI.dash, P = period(u.per, u.cf, u.ct);
-  const R = receitas(P.f, P.to), D = despesas(P.f, P.to), Rp = P.cmp ? receitas(P.pf, P.pt) : null, Dp = P.cmp ? despesas(P.pf, P.pt) : null;
+  const R = receitas(P.f, P.to), D = despesas(P.f, P.to);
+  const M = movs(P.f, P.to), Mp = P.cmp && !P.parcial ? movs(P.pf, P.pt) : null, est = ACCOUNTS.filter(a => a.si_est && a.st !== 'arquivada');
   const nw = netWorthAt(P.to), nwp = P.cmp ? netWorthAt(P.pt) : null, nwVar = nwp && nwp.total ? (nw.total - nwp.total) / Math.abs(nwp.total) : null;
   const inv = P.to >= HOJE ? invTotal() : invAt(P.to), invp = P.cmp ? invAt(P.pt) : null;
   const h = health();
-  const cmpTxt = P.cmp ? `Comparado a ${P.plabel}${P.parcial ? ' (dados parciais: histórico desde ${fd(DATA_INI)})' : ''}` : 'Sem período anterior equivalente com dados para comparar';
+  const cmpTxt = P.cmp ? `Comparado a ${P.plabel}${P.parcial ? ` (dados parciais: histórico desde ${fd(DATA_INI)})` : ''}` : 'Sem período anterior equivalente com dados para comparar';
   const cf = cashflow(P.f, P.to, P.bucket);
   CH.set('cf', el => dbars(el, {
     labels: cf.ks.map(x => bucketLabel(x, P.bucket)), a: cf.ent, b: cf.sai,
-    tips: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); const top = T.filter(t => ACTIVE(t) && (t.conta || t.tipo === 'pagamento_fatura') && t.d >= a && t.d <= b && !OWN.includes(t.tipo)).sort((x, y) => Math.abs(tv(y)) - Math.abs(tv(x))).slice(0, 3); return `${bucketLabel(cf.ks[i], P.bucket)}\nEntradas: ${mb(cf.ent[i])}\nSaídas: ${mb(cf.sai[i])}${top.length ? '\n— ' + top.map(t => `${t.desc}: ${money(t.v, t.m)}`).join('\n— ') : ''}\nClique para ver as transações`; },
+    tips: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); const top = T.filter(t => ACTIVE(t) && (isMov(t) || (!ACCOUNTS.length && t.tipo === 'pagamento_fatura')) && t.d >= a && t.d <= b).sort((x, y) => Math.abs(tv(y)) - Math.abs(tv(x))).slice(0, 3); return `${bucketLabel(cf.ks[i], P.bucket)}\nEntradas: ${mb(cf.ent[i])}\nSaídas: ${mb(cf.sai[i])}${top.length ? '\n— ' + top.map(t => `${t.desc}: ${money(t.v, t.m)}`).join('\n— ') : ''}\nClique para ver as transações`; },
     onClick: i => { const [a, b] = bucketRange(cf.ks[i], P.bucket, P.f, P.to); goTx({ de: a, ate: b }); },
   }));
   const mode = u.cat, cats = catTotals(P.f, P.to, mode), ctot = sum(cats, x => x[1]);
@@ -178,12 +179,12 @@ function vDash() {
     </div>
     <div class="col dmid">
       <div class="dk3" style="--o:2">
-        ${dk('data-act="goTipo" data-t="receita"', 'up', dp(R, Rp), mb(R), 'Receitas do período')}
-        ${dk('data-act="goTipo" data-t="despesa"', 'swap', dp(D, Dp, true), mb(D), 'Despesas do período')}
+        ${dk('data-act="goMov" data-m="ent"', 'up', dp(M.ent, Mp && Mp.ent), mb(M.ent), 'Entradas nas contas')}
+        ${dk('data-act="goMov" data-m="sai"', 'swap', dp(M.sai, Mp && Mp.sai, true), mb(M.sai), 'Saídas das contas')}
         ${dk('data-act="nav" data-v="investimentos"', 'inv', dp(inv, invp), mb(inv), 'Investimentos a mercado')}
       </div>
       <section class="panel" style="--o:4"><header><h2>Fluxo de caixa</h2><div class="legend" style="margin:0"><span><span class="sw" style="background:var(--vio)"></span>Entradas</span><span><span class="sw" style="background:var(--lite)"></span>Saídas</span></div></header>
-        ${ACCOUNTS.length ? `<span class="note">Saldo final das contas</span><div class="big2" style="margin-bottom:10px">${mb(cf.fim)}</div>` : `<p class="note" style="margin:0 0 10px">Nenhuma conta cadastrada: o gráfico mostra só os pagamentos de fatura. Importe o extrato da conta (no Nubank, o arquivo <b>NU_…csv</b>) para ver as entradas, as saídas e o saldo.</p>`}
+        ${ACCOUNTS.length ? `<div class="row" style="gap:28px;align-items:flex-start;margin-bottom:10px"><div><span class="note">Saldo das contas${est.length ? ' (estimado)' : ''}</span><div class="big2">${mb(cf.fim)}</div></div><div><span class="note">Resultado do período</span><div class="big2">${M.res > 0 ? '+' : ''}${mb(M.res)}</div></div></div>${est.length ? `<p class="note" style="margin:0 0 10px">O arquivo importado não informa o saldo. <button class="btn link sm" data-act="accSaldos">Informar o saldo das contas</button></p>` : ''}` : `<p class="note" style="margin:0 0 10px">Nenhuma conta cadastrada: o gráfico mostra só os pagamentos de fatura. Importe o extrato da conta (no Nubank, o arquivo <b>NU_…csv</b>) para ver as entradas, as saídas e o saldo.</p>`}
         ${cf.ks.length ? chart('cf', CH.get('cf'), 250) : empty('Sem movimentações no período')}
       </section>
       <section class="panel" style="--o:7"><header><h2>Transações recentes</h2><button class="btn link sm" data-act="nav" data-v="transacoes">Ver todas</button></header>
@@ -193,6 +194,7 @@ function vDash() {
     </div>
     <div class="col dright">
       <section class="panel" style="--o:5"><header><h2>Estatística</h2><span class="note">${esc(P.label)}</span></header>
+        <p class="note" style="margin:0 0 10px">Com as compras no cartão e sem transferências entre contas suas nem pagamento de fatura.</p>
         <div class="utabs" role="group" aria-label="Tipo">${[['receita', 'Receitas', R], ['despesa', 'Despesas', D]].map(([v, l, x]) => `<button type="button" data-act="dcat" data-v="${v}" aria-pressed="${mode === v}">${l}<small>${mb(x)}</small></button>`).join('')}</div>
         ${cats.length ? `${chart('catd', CH.get('catd'), 210)}<div class="list gap">${cats.slice(0, 5).map(([c, v]) => `<button class="li cl" data-act="goCatP" data-c="${c}"><span class="pc" style="--c:var(--p${catOf(c).c})">${pct(v / ctot, 0)}</span><span class="t">${esc(catOf(c).nome)}</span><span class="n">${mb(v)}</span></button>`).join('')}</div>${cats.length > 5 ? `<button class="btn link sm" data-act="nav" data-v="relatorios" style="margin-top:6px">+ ${cats.length - 5} categorias · ${mb(sum(cats.slice(5), x => x[1]))}</button>` : ''}` : empty('Nada registrado no período', 'Ajuste o período ou adicione transações.')}
       </section>
@@ -211,9 +213,9 @@ function vContas() {
   const list = ACCOUNTS.filter(a => (!u.inst || a.inst === u.inst) && (!u.tipo || a.tipo === u.tipo) && (!u.m || a.m === u.m) && (!u.st || a.st === u.st));
   const ativos = ACCOUNTS.filter(a => a.st !== 'arquivada'), tot = saldoTotal(), k = HOJE.slice(0, 7);
   const end = m => monthEnd(m) > HOJE ? HOJE : monthEnd(m);
-  const flow = id => { let e = 0, s = 0; for (const t of txIn(k + '-01', HOJE, t => t.conta === id)) t.v > 0 ? e += t.v : s -= t.v; return [e, s]; };
+  const flow = id => { let e = 0, s = 0; for (const t of txIn(k + '-01', HOJE, t => t.conta === id && isMov(t))) t.v > 0 ? e += t.v : s -= t.v; return [e, s]; };
   const ser = MONTHS.map(m => saldoTotal(end(m)));
-  const ent = MONTHS.map(m => sum(txIn(m + '-01', end(m), t => t.conta && !OWN.includes(t.tipo) && t.v > 0), tv)), sai = MONTHS.map(m => -sum(txIn(m + '-01', end(m), t => t.conta && !OWN.includes(t.tipo) && t.v < 0), tv));
+  const mv = MONTHS.map(m => movs(m + '-01', end(m))), ent = mv.map(x => x.ent), sai = mv.map(x => x.sai);
   const aloc = sum(ativos, a => conv(alocado(a.id), a.m));
   CH.set('accev', el => lines(el, { labels: MONTHS.map(fmes), series: [{ name: 'Saldo consolidado', color: 'var(--hero)', vals: ser }], zero: false }));
   const insts = [...new Set(ACCOUNTS.map(a => a.inst))];
@@ -224,8 +226,8 @@ function vContas() {
     <div class="row"><button class="btn pri" data-act="newImp">${ic('up', 18)} Importar extrato</button><button class="btn" data-act="accEdit">${ic('plus', 18)} Nova conta</button><button class="btn" data-act="newTrf">${ic('swap', 18)} Transferir</button></div></div>
   <div class="kpis k4">
     ${kc('contas', 'Saldo consolidado', mb(tot), dp(ser.at(-1), ser.at(-2)), 'fim de cada mês', minib(ser))}
-    ${kc('up', 'Entradas no mês', mb(ent.at(-1)), dp(ent.at(-1), ent.at(-2)), 'sem transferências próprias', minib(ent))}
-    ${kc('swap', 'Saídas no mês', mb(sai.at(-1)), dp(sai.at(-1), sai.at(-2), true), 'inclui faturas pagas', minib(sai))}
+    ${kc('up', 'Entradas no mês', mb(ent.at(-1)), dp(ent.at(-1), ent.at(-2)), 'inclui transferências', minib(ent))}
+    ${kc('swap', 'Saídas no mês', mb(sai.at(-1)), dp(sai.at(-1), sai.at(-2), true), 'inclui transferências e faturas pagas', minib(sai))}
     ${kc('metas', 'Alocado em metas', mb(aloc), '', `livre ${mb(tot - aloc)}`, bar(tot ? aloc / tot : 0, 'x'))}
   </div>
   <div class="bento gap">

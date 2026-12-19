@@ -69,8 +69,13 @@ def _state(api):
 def test_account_statement_is_fully_classified(api):
     res = _analyze(api, "NU_12345678_01NOV2026_14DEZ2026.csv", NU_CONTA)
     assert res["origem"]["inst"] == "Nubank" and res["alvo"]["novo"] and res["alvo"]["tipo"] == "conta"
-    # Titular inferido: o mesmo nome manda e recebe transferências
-    assert res["titular"]["nomes"] == ["Joao Pereira"] and res["titular"]["inferido"]
+    # Mandar e receber Pix do mesmo nome não prova que é o titular (pode ser um amigo que divide a conta):
+    # o nome fica só como primeira sugestão, e a transferência continua sendo despesa até o usuário confirmar
+    assert res["titular"]["nomes"] == [] and not res["titular"]["inferido"] and res["titular"]["candidatos"][0] == "Joao Pereira"
+    assert _row(res, "n-13")["tipo"] == "despesa"
+    opts = {"titular": "Joao Pereira"}
+    res = api.post(f"/api/v1/imports/{res['arquivo']['id']}/analyze", json={"opcoes": opts}).json()
+    assert res["titular"]["nomes"] == ["Joao Pereira"]
 
     r = _row(res, "n-02")
     assert r["tipo"] == "transferencia" and "mesma titularidade" in r["tags"]
@@ -96,7 +101,7 @@ def test_account_statement_is_fully_classified(api):
     assert "Nubank Crédito" in titles and "Nubank Débito" in titles and "Conta Banco do Brasil" in titles
     assert "Netflix" in titles and "Joana Limpeza" in titles and "RDB Nubank" in titles
 
-    resumo = _commit(api, res)
+    resumo = _commit(api, res, opts)
     assert resumo["novos"] == 13 and resumo["configuracoes"]
 
     st = _state(api)
@@ -143,7 +148,7 @@ def test_card_invoice_installments_refunds_and_payment(api):
     st = _state(api)
     credit = next(c for c in st["collections"]["cards"] if c["mod"] == "credito")
     # O cartão já cadastrado pelo pagamento de fatura é reconhecido
-    assert res["alvo"] == {"tipo": "cartao", "id": credit["id"], "novo": False}
+    assert {k: res["alvo"][k] for k in ("tipo", "id", "novo")} == {"tipo": "cartao", "id": credit["id"], "novo": False}
     parc = next(x for x in res["linhas"] if "Parcela" in x["banco"])
     assert parc["tipo"] == "despesa" and "parcela 2/6" in parc["tags"] and parc["dc"] == "2026-11-01" and parc["desc"] == "Loja Digital"
     est = next(x for x in res["linhas"] if x["banco"].startswith("Estorno"))
@@ -221,16 +226,17 @@ def test_bb_statement_opening_balance_and_new_account_balance(api):
     assert round(saldo, 2) == 1068.10
 
 
-def test_generic_csv_needs_columns_and_target(api):
+def test_generic_csv_is_read_without_asking_for_columns(api):
     csv = "Quando;O que;Quanto\n01/12/2026;Supermercado Central;-120,50\n02/12/2026;Uber trip;-23,90\nxx;Linha ruim;abc\n"
     res = _analyze(api, "minha_planilha.csv", csv)
-    assert res["mapeado"] is False and res["cab"] == ["Quando", "O que", "Quanto"]
-    assert res["sugestao_map"] == {"d": 0, "desc": 1, "v": 2, "ext": -1}
+    # As colunas saem do conteúdo; o banco não aparece no arquivo, então só o destino é perguntado
+    assert res["mapeado"] is True and res["precisa_alvo"] is True
+    assert res["leitura"]["colunas"]["data"] == "Quando" and res["leitura"]["colunas"]["valor"] == "Quanto"
+    assert res["leitura"]["colunas"]["descricao"] == "O que"
     fid = res["arquivo"]["id"]
-    r2 = api.post(f"/api/v1/imports/{fid}/analyze", json={"opcoes": {"map": res["sugestao_map"]}}).json()
-    assert r2["precisa_alvo"] is True
-    opts = {"map": res["sugestao_map"], "alvo": "nova", "ajustes": {}}
+    opts = {"alvo": "nova", "ajustes": {}}
     r3 = api.post(f"/api/v1/imports/{fid}/analyze", json={"opcoes": opts}).json()
+    # A linha quebrada no meio do arquivo aparece como inválida (não some)
     assert [x["situacao"] for x in r3["linhas"]] == ["novo", "novo", "inválido"]
     assert r3["linhas"][0]["cat"] == "mercado" and r3["linhas"][1]["cat"] == "transporte"
     nova = next(p for p in r3["propostas"] if p["tipo"] == "conta")
@@ -239,6 +245,17 @@ def test_generic_csv_needs_columns_and_target(api):
     _commit(api, r4, opts)
     acc = next(a for a in _state(api)["collections"]["accounts"] if a["nome"] == "Carteira")
     assert acc["si"] == round(500 + 120.50 + 23.90, 2)
+
+
+def test_ambiguous_csv_asks_to_confirm_columns(api):
+    # Duas colunas de valores sem nome que diga qual é o lançamento (e nenhuma acumula a outra): o usuário confirma
+    csv = "a;b;c;d\n01/12/2026;Mercado;-120,50;-118,00\n02/12/2026;Farmacia;-23,90;-20,00\n03/12/2026;Cinema;-40,00;-35,00\n"
+    res = _analyze(api, "planilha.csv", csv)
+    assert res["mapeado"] is False and res["sugestao_map"]["v"] == 2 and any("duas colunas" in a for a in res["avisos"])
+    fid = res["arquivo"]["id"]
+    opts = {"map": {**res["sugestao_map"], "v": 3}, "alvo": "nova"}
+    r2 = api.post(f"/api/v1/imports/{fid}/analyze", json={"opcoes": opts}).json()
+    assert [x["v"] for x in r2["linhas"]] == [-118.0, -20.0, -35.0]
 
 
 def test_learns_categories_from_history(api):
@@ -304,3 +321,145 @@ def test_existing_card_with_wrong_days_gets_correction(api):
     _commit(api, res)
     card = _state(api)["collections"]["cards"][0]
     assert (card["fecha"], card["venc"]) == (26, 6)
+
+
+# ---------------------------------------------------------------------------
+# CSV com várias contas e cartões (exportação de agregador / Open Finance)
+# ---------------------------------------------------------------------------
+from tests.test_auto_csv import AGREGADO  # noqa: E402
+
+
+def test_aggregated_file_splits_sources_and_links_both_sides(api):
+    res = _analyze(api, "document.csv", AGREGADO)
+    assert res["mapeado"] and not res["precisa_alvo"]
+    alvos = {(a["tipo"], a["nome"]): a for a in res["alvos"]}
+    assert set(alvos) == {("conta", "Conta Banco do Brasil"), ("conta", "Conta Nubank"), ("conta", "Conta BRB"), ("cartao", "Nubank Crédito")}
+    # Titular: o mesmo nome dos dois lados de uma transferência entre duas contas do arquivo.
+    # Ana Clara manda e recebe Pix, mas nunca dos dois lados: é só sugestão.
+    assert res["titular"]["nomes"] == ["Joao Pereira da Silva"] and res["titular"]["inferido"]
+    assert "Ana Clara Lima" in res["titular"]["candidatos"]
+    def pick(d, v, txt):
+        return next(x for x in res["linhas"] if x["d"] == d and x["v"] == v and txt in x["banco"])
+
+    sent, got = pick("2026-12-12", -30.0, "Joao Pereira"), pick("2026-12-12", 30.0, "Joao Pereira")
+    assert sent["tipo"] == got["tipo"] == "transferencia" and sent["conta"] != got["conta"]
+    assert pick("2026-12-12", -30.0, "Ana Clara")["tipo"] == "despesa"
+    # Pagamento de fatura: o lado da conta vale; o lado do cartão é o mesmo pagamento
+    conta_pag, cartao_pag = pick("2026-12-07", -145.20, "Pagamento de Fatura"), pick("2026-12-07", 145.20, "Pagamento Amento")
+    assert conta_pag["tipo"] == "pagamento_fatura" and conta_pag["situacao"] == "novo"
+    assert cartao_pag["situacao"] == "duplicado" and conta_pag["cartao"] == cartao_pag["cartao"]
+    # "Resgate de Investimento" com o dinheiro saindo da conta é aplicação
+    assert pick("2026-12-07", -200.0, "Resgate")["tipo"] == "aporte"
+    assert pick("2026-12-03", 30.0, "Resgate")["tipo"] == "resgate"
+    # Categoria do banco e parcelas das colunas (a data da parcela fica a do arquivo)
+    assert pick("2026-12-11", -12.8, "Padaria")["cat"] == "restaurantes"
+    assert pick("2026-12-12", -4.0, "IOF")["cat"] == "tarifas"
+    assert "parcela 2/3" in pick("2026-11-01", -61.33, "Loja Online")["tags"]
+    assert any(p["tipo"] == "parcelas" and p["titulo"] == "Prever 1 parcelas futuras" for p in res["propostas"])
+
+    _commit(api, res)
+    cols = _state(api)["collections"]
+    accs = {a["nome"]: a for a in cols["accounts"]}
+    assert accs["Conta Banco do Brasil"]["ident"] == "Ag. 1234 · Conta ••••6789" and accs["Conta BRB"]["inst"] == "BRB"
+    tx = cols["transactions"]
+    legs = [t for t in tx if t.get("tid") and t["d"] == "2026-12-12" and abs(t["v"]) == 30]
+    assert len(legs) == 2 and round(sum(t["v"] for t in legs), 2) == 0 and len({t["tid"] for t in legs}) == 1
+    pays = [t for t in tx if t.get("tipo") == "pagamento_fatura" and t["d"] == "2026-12-07"]
+    assert len(pays) == 1 and pays[0]["conta"] == accs["Conta Nubank"]["id"]
+    assert _state(api)["settings"]["titulares"] == ["Joao Pereira da Silva"]
+
+    # De novo: nada novo
+    again = _analyze(api, "document.csv", AGREGADO)
+    assert again["resumo"]["novos"] == 0
+
+
+def test_holder_from_statement_header(api):
+    csv = "Banco Inter\nTitular: Maria Souza\nConta: 12345678\n\nData;Histórico;Descrição;Valor\n" \
+          "01/12/2026;Pix enviado;Maria Souza;-100,00\n02/12/2026;Pix recebido;Pedro Alves;50,00\n03/12/2026;Pix enviado;Pedro Alves;-20,00\n"
+    res = _analyze(api, "extrato.csv", csv)
+    assert res["titular"]["nomes"] == ["Maria Souza"] and "cabeçalho" in res["titular"]["motivo"]
+    assert res["linhas"][0]["tipo"] == "transferencia" and res["linhas"][2]["tipo"] == "despesa"
+
+
+def test_holder_from_transfer_already_imported_in_other_account(api):
+    bb = '"Data","Dependencia Origem","Histórico","Data do Balancete","Número do documento","Valor",\n' \
+         '"12/12/2026","","Pix - Recebido 12/12 10:00 Joao Pereira","","1","300,00",\n'
+    _commit(api, _analyze(api, "extrato_bb.csv", bb))
+    # Conta Nubank: os 300 que saem para Joao Pereira são os 300 que entraram na conta do BB
+    res = _analyze(api, "NU_12345678_01NOV2026_14DEZ2026.csv", NU_CONTA)
+    assert res["titular"]["nomes"] == ["Joao Pereira"] and res["titular"]["inferido"]
+
+
+def test_same_purchase_from_another_file_is_a_probable_duplicate(api):
+    _commit(api, _analyze(api, "Nubank_2026-12-15.csv", NU_CARTAO))
+    agg = "Descrição;Valor;Data;Descrição Complementar;Origem;Instituição;Agência;Conta\n" \
+          "Supermercado Dia Ltda;--120.00;28/11/2026;Mastercard 1111;Cartão;Nubank;0;\n" \
+          "Loja Nova;--30.00;29/11/2026;Mastercard 1111;Cartão;Nubank;0;\n" \
+          "Pix Enviado;--10.00;29/11/2026;Maria;Conta;Nubank;1;123\n"
+    res = _analyze(api, "document.csv", agg)
+    mercado = next(x for x in res["linhas"] if x["banco"] == "Supermercado Dia Ltda")
+    assert mercado["situacao"] == "duplicado" and mercado["provavel"] and "Nubank_2026-12-15.csv" in mercado["motivo"]
+    assert next(x for x in res["linhas"] if x["banco"] == "Loja Nova")["situacao"] == "novo"
+
+
+def test_card_payment_absent_from_the_account_statement_debits_no_account(api):
+    # O cartão mostra um pagamento de agosto que o extrato da conta, no mesmo arquivo, não traz
+    csv = AGREGADO + "Pagamento Amento Recebido;70.10;06/08/2026;0;0;Mastercard 1111;Receitas;Outros Rendimentos;Cartão;Nubank;0;\n"
+    res = _analyze(api, "document.csv", csv)
+    _commit(api, res)
+    cols = _state(api)["collections"]
+    accs = {a["nome"]: a for a in cols["accounts"]}
+    pays = {t["d"]: t for t in cols["transactions"] if t["tipo"] == "pagamento_fatura"}
+    assert not pays["2026-08-06"].get("conta") and pays["2026-08-06"]["v"] == -70.10  # quita a fatura, sem tirar da conta
+    assert pays["2026-12-07"]["conta"] == accs["Conta Nubank"]["id"]
+    # As contas ficam com exatamente o que o arquivo traz para elas
+    for nome, total in (("Conta Nubank", -332.20), ("Conta Banco do Brasil", -12.80), ("Conta BRB", 1400.0)):
+        assert round(sum(t["v"] for t in cols["transactions"] if t.get("conta") == accs[nome]["id"]), 2) == total
+    assert _analyze(api, "document.csv", csv)["resumo"]["novos"] == 0
+
+
+def test_unknown_balance_is_estimated_and_flagged(api):
+    res = _analyze(api, "document.csv", AGREGADO)
+    _commit(api, res)
+    accs = {a["nome"]: a for a in _state(api)["collections"]["accounts"]}
+    # Nubank: +30, depois -345,20, +13 e -30: o pior dia é 12/12, com -332,20
+    assert accs["Conta Nubank"]["si"] == 332.20 and accs["Conta Nubank"]["si_est"] is True
+    assert accs["Conta BRB"]["si"] == 0 and accs["Conta BRB"]["si_est"] is True
+
+
+def test_informed_balance_is_not_an_estimate(api):
+    pid = next(p["id"] for p in _analyze(api, "document.csv", AGREGADO)["propostas"] if p["titulo"] == "Nova conta: Conta BRB")
+    opts = {"ajustes": {pid: {"saldo_atual": 1600}}}
+    res = _analyze(api, "document.csv", AGREGADO, opcoes=opts)
+    _commit(api, res, opcoes=opts)
+    brb = next(a for a in _state(api)["collections"]["accounts"] if a["nome"] == "Conta BRB")
+    assert brb["si"] == 200 and "si_est" not in brb
+
+
+HEAD_AGG = "Descrição;Valor;Data;Descrição Complementar;Origem;Instituição;Agência;Conta\n"
+
+
+def _card_file(rows):
+    return HEAD_AGG + "".join(f"{t};{v};{d};Mastercard 1111;Cartão;Nubank;0;\n" for t, v, d in rows) + \
+        "Pix Enviado;--10.00;02/08/2026;Maria Lima;Conta;Nubank;1;123\nPagamento de Fatura;--70.00;05/09/2026;;Conta;Nubank;1;123\n"
+
+
+def test_card_closing_day_is_found_by_matching_payments_to_purchases(api):
+    csv = _card_file([("Mercado", "--30.00", "02/07/2026"), ("Farmacia", "--20.00", "31/07/2026"), ("Pagamento Recebido", "50.00", "03/08/2026"),
+                      ("Padaria", "--45.00", "04/08/2026"), ("Cinema", "--25.00", "29/08/2026"), ("Pagamento Recebido", "70.00", "05/09/2026"),
+                      ("Livraria", "--12.00", "10/09/2026")])
+    res = _analyze(api, "document.csv", csv)
+    assert "soma exata" in next(p["detalhe"] for p in res["propostas"] if p["tipo"] == "cartao")
+    _commit(api, res)
+    cols = _state(api)["collections"]
+    card = cols["cards"][0]
+    assert (card["fecha"], card["venc"]) == (31, 5)
+    # Os dois pagamentos, o da conta e o que só aparece no cartão, quitam a fatura certa
+    assert {t["d"]: t["fat"][-7:] for t in cols["transactions"] if t["tipo"] == "pagamento_fatura"} == {"2026-08-03": "2026-08", "2026-09-05": "2026-09"}
+
+
+def test_card_closing_day_is_not_invented_when_payments_do_not_match(api):
+    csv = _card_file([("Mercado", "--30.00", "02/07/2026"), ("Farmacia", "--20.00", "31/07/2026"), ("Pagamento Recebido", "41.00", "03/08/2026"),
+                      ("Padaria", "--45.00", "04/08/2026"), ("Pagamento Recebido", "33.00", "05/09/2026")])
+    res = _analyze(api, "document.csv", csv)
+    assert "soma exata" not in next(p["detalhe"] for p in res["propostas"] if p["tipo"] == "cartao")

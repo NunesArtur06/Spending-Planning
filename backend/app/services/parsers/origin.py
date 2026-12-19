@@ -37,6 +37,16 @@ BANK_ALIASES = [
     (r"\bsicredi\b", "Sicredi"),
     (r"\bbtg\b", "BTG Pactual"),
     (r"\boriginal\b", "Banco Original"),
+    (r"\bbrb\b|\bbanco de brasilia\b", "BRB"),
+    (r"\bxp\b|\bxp investimentos\b", "XP"),
+    (r"\bstone\b", "Stone"),
+    (r"\bcora\b", "Cora"),
+    (r"\bwill ?bank\b", "Will Bank"),
+    (r"\bnext\b", "Next"),
+    (r"\bbanrisul\b", "Banrisul"),
+    (r"\bsafra\b", "Safra"),
+    (r"\bagibank\b", "Agibank"),
+    (r"\bbanco pan\b", "Pan"),
 ]
 
 # Bancos digitais cujas contas são "conta de pagamento"

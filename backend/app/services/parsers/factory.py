@@ -1,11 +1,11 @@
 from app.services.parsers.banco_brasil import BancoDoBrasilCsvParser
 from app.services.parsers.base import (
+    StatementParseError,
     StatementParser,
     decode_bytes,
     normalize_text,
     read_csv_rows,
 )
-from app.services.parsers.dynamic_csv import DynamicCustomCsvParser
 from app.services.parsers.nubank_account import NubankAccountCsvParser
 from app.services.parsers.nubank_card import NubankCardCsvParser
 from app.services.parsers.ofx_parser import UniversalOfxParser
@@ -16,7 +16,6 @@ PARSER_REGISTRY: dict[str, type[StatementParser]] = {
     "nubank_account_csv": NubankAccountCsvParser,
     "nubank_card_csv": NubankCardCsvParser,
     "ofx": UniversalOfxParser,
-    "dynamic_csv": DynamicCustomCsvParser,
 }
 
 PARSER_LABELS: dict[str, str] = {
@@ -24,7 +23,6 @@ PARSER_LABELS: dict[str, str] = {
     "nubank_account_csv": "Nubank Conta (CSV)",
     "nubank_card_csv": "Nubank Fatura do Cartão (CSV)",
     "ofx": "OFX/QFX (qualquer banco)",
-    "dynamic_csv": "CSV genérico com mapeamento de colunas",
 }
 
 
@@ -37,6 +35,10 @@ def detect_preset(raw_bytes: bytes, filename: str = "") -> str | None:
 
     headers, _ = read_csv_rows(decode_bytes(raw_bytes[:8192]))
     norm = {normalize_text(h) for h in headers}
+    # Arquivo com a instituição em cada linha (agregadores, Open Finance, "Minhas Finanças" do BB):
+    # pode misturar contas e cartões de vários bancos, então vai para o leitor automático
+    if norm & {"instituicao", "banco", "instituicao financeira"} and norm & {"origem", "conta", "agencia", "numero da conta"}:
+        return None
     if {"data", "valor", "identificador"} <= norm:
         return "nubank_account_csv"
     if {"date", "title", "amount"} <= norm:
@@ -52,12 +54,12 @@ def get_parser(parser_preset: str | None, filename: str = "", raw_bytes: bytes |
     Escolhe o parser. O formato detectado no conteúdo tem prioridade sobre o preset da conta
     quando os dois divergem (ex.: CSV enviado para uma conta configurada como OFX).
     """
-    key = (parser_preset or "dynamic_csv").strip().lower()
+    key = (parser_preset or "").strip().lower()
     detected = detect_preset(raw_bytes, filename) if raw_bytes is not None else None
     if detected is None and (filename or "").lower().endswith((".ofx", ".qfx")):
         detected = "ofx"
     if detected and detected != key:
         key = detected
-    elif key == "ofx" and detected is None and raw_bytes is not None:
-        key = "dynamic_csv"
-    return PARSER_REGISTRY.get(key, DynamicCustomCsvParser)()
+    if key not in PARSER_REGISTRY:
+        raise StatementParseError("Formato sem leitor próprio: use o leitor automático de CSV.")
+    return PARSER_REGISTRY[key]()
