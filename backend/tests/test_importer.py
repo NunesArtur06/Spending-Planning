@@ -463,3 +463,43 @@ def test_card_closing_day_is_not_invented_when_payments_do_not_match(api):
                       ("Padaria", "--45.00", "04/08/2026"), ("Pagamento Recebido", "33.00", "05/09/2026")])
     res = _analyze(api, "document.csv", csv)
     assert "soma exata" not in next(p["detalhe"] for p in res["propostas"] if p["tipo"] == "cartao")
+
+
+CARTAO_IOF = ("Descrição;Valor;Data;Descrição Complementar;Origem;Instituição;Agência;Conta\n"
+              "Padaria;--12.00;09/12/2026;Mastercard 1111;Cartão;Nubank;0;\n"
+              "Mercado;--45.00;10/12/2026;Mastercard 1111;Cartão;Nubank;0;\n"
+              "IOF de Compra Internacional;--7.00;12/12/2026;Mastercard 1111;Cartão;Nubank;0;\n")
+
+
+def test_foreign_iof_without_its_purchase_warns_about_an_incomplete_file(api):
+    res = _analyze(api, "document.csv", CARTAO_IOF)
+    assert len(res["alertas"]) == 1
+    assert "R$ 7,00 em 12/12/2026" in res["alertas"][0] and "R$ 200,00" in res["alertas"][0]
+    # A compra no mesmo arquivo explica o IOF; uma de outra data, não
+    assert _analyze(api, "a.csv", CARTAO_IOF + "Loja Exterior;--200.00;11/12/2026;Mastercard 1111;Cartão;Nubank;0;\n")["alertas"] == []
+    assert _analyze(api, "b.csv", CARTAO_IOF + "Loja Exterior;--200.00;11/11/2026;Mastercard 1111;Cartão;Nubank;0;\n")["alertas"]
+
+
+def test_foreign_iof_accepts_a_purchase_already_registered_on_the_card(api):
+    _commit(api, _analyze(api, "document.csv", CARTAO_IOF))
+    card = _state(api)["collections"]["cards"][0]["id"]
+    tx = {"id": "tx-manual", "d": "2026-12-11", "desc": "Loja Exterior", "tipo": "despesa", "v": -200.0, "m": "BRL", "st": "confirmado",
+          "og": "manual", "conta": None, "cartao": card, "cat": "semcat", "hist": []}
+    assert api.post("/api/v1/changes", json={"upserts": {"transactions": [tx]}}).status_code == 200
+    assert _analyze(api, "document2.csv", CARTAO_IOF)["alertas"] == []
+
+
+def test_ordinary_iof_does_not_warn(api):
+    csv = CARTAO_IOF.replace("IOF de Compra Internacional", "IOF de atraso")
+    assert _analyze(api, "document.csv", csv)["alertas"] == []
+
+
+def test_invoice_total_is_kept_on_the_card_and_validated(api):
+    _commit(api, _analyze(api, "document.csv", CARTAO_IOF))
+    card = _state(api)["collections"]["cards"][0]
+    ok = {**card, "fats": {"2027-01": {"v": 264.0, "d": "2026-12-12"}}}
+    assert api.post("/api/v1/changes", json={"upserts": {"cards": [ok]}}).status_code == 200
+    _commit(api, _analyze(api, "outro.csv", CARTAO_IOF + "Livraria;--30.00;13/12/2026;Mastercard 1111;Cartão;Nubank;0;\n"))
+    assert _state(api)["collections"]["cards"][0]["fats"] == ok["fats"]  # nova importação não apaga o total
+    ruim = {**card, "fats": {"janeiro": {"v": 1, "d": "2026-12-12"}}}
+    assert api.post("/api/v1/changes", json={"upserts": {"cards": [ruim]}}).status_code >= 400

@@ -583,6 +583,7 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
         **base, "mapeado": True, "precisa_alvo": False,
         "alvo": alvos[0], "alvos": alvos,
         "titular": tit,
+        "alertas": _missing_foreign_purchases(ctx, all_rows),
         "linhas": [_public_row(r) for r in all_rows],
         "propostas": [_public_prop(p) for p in props],
         "resumo": {"lidos": len(all_rows), "novos": cnt["novo"], "duplicados": cnt["duplicado"], "revisar": cnt["revisar"],
@@ -590,6 +591,44 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
                    "periodo": [min((r["d"] for r in valid), default=None), max((r["d"] for r in valid), default=None)]},
         "_rows": all_rows, "_props": props,
     }
+
+
+IOF_EXTERIOR = re.compile(r"\biof\b.*\b(internac|exterior)")
+
+
+def _iof_rate(d: date) -> float:
+    """Alíquota do IOF nas compras internacionais no cartão, pela data."""
+    for desde, taxa in ((date(2025, 5, 23), .035), (date(2025, 1, 1), .0338), (date(2024, 1, 1), .0438), (date(2023, 1, 1), .0538)):
+        if d >= desde:
+            return taxa
+    return .0638
+
+
+def _missing_foreign_purchases(ctx: Ctx, rows: list[dict]) -> list[str]:
+    """IOF de compra internacional sem a compra que o gerou: sinal de que o arquivo do banco está incompleto."""
+    def is_iof(x: dict) -> bool:
+        return bool(IOF_EXTERIOR.search(_nn((x.get("banco") or "") + " " + (x.get("desc") or ""))))
+
+    def source(x: dict) -> str | None:
+        return x.get("cartao") or x.get("conta")
+
+    valid = [r for r in rows if not r["erro"]]
+    iofs = [r for r in valid if r["v"] < 0 and is_iof(r)]
+    if not iofs:
+        return []
+    pool = [x for x in [*valid, *(t for t in ctx.T if t.get("st") != "cancelado")] if x["v"] < 0 and not is_iof(x)]
+    faltam = []
+    for r in iofs:
+        dia, iof = _d(r["d"]), -r["v"]
+        taxas = {_iof_rate(dia), _iof_rate(dia - timedelta(days=10))}  # a compra pode ser de antes de uma mudança de alíquota
+        if not any(source(x) == source(r) and abs((_d(x["d"]) - dia).days) <= 10
+                   and any(abs(round(-x["v"] * t, 2) - iof) < 0.015 for t in taxas) for x in pool):
+            faltam.append(f"{brl(iof)} em {dia.strftime('%d/%m/%Y')} (compra de cerca de {brl(iof / _iof_rate(dia))})")
+    if not faltam:
+        return []
+    lista = "; ".join(faltam[:3]) + (f"; e mais {len(faltam) - 3}" if len(faltam) > 3 else "")
+    return [f"O arquivo pode estar incompleto: há IOF de compra internacional sem a compra correspondente. IOF de {lista}. "
+            "Compare com a fatura no app do banco; em Cartões, dá para informar o total da fatura e ver quanto falta."]
 
 
 def _as_tx(r: dict) -> dict:

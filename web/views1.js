@@ -136,7 +136,20 @@ ACT.newTrf = d => {
 ACT.cardSel = d => { UI.cartoes.sel = d.id; UI.cartoes.fat = null; UI.cartoes.cat = ''; render(); };
 ACT.fatSel = d => { UI.cartoes.fat = d.k; render(); };
 ACT.fatCat = (d, el) => { UI.cartoes.cat = el.value; render(); };
-ACT.cardBuy = d => txForm(null, { cartao: d.id });
+ACT.cardBuy = d => txForm(null, { cartao: d.id, v: d.v, d: d.d });
+// Confere a fatura com o app do banco: guarda o total e o dia em que foi visto, sem criar nem mudar lançamentos
+ACT.fatTotal = d => {
+  const c = cardOf(d.id), inf = (c.fats || {})[d.k];
+  modal({ title: 'Conferir a fatura de ' + fmesL(d.k), okLabel: 'Conferir', body: `<p style="margin-top:0">Copie o total desta fatura do app do banco. O app compara com as compras registradas e mostra se falta ou sobra algo. Nenhum lançamento é alterado.</p>
+    <div class="fields">${F('Total da fatura no banco', 'v', { type: 'number', val: inf?.v ?? '', hint: inf ? 'Deixe em branco para remover.' : '' })}${F('Visto no dia', 'd', { type: 'date', val: HOJE, req: true, hint: 'Compras depois desse dia não entram na comparação.' })}</div>`,
+    ok: v => {
+      const fats = { ...(c.fats || {}) }, txt = String(v.v ?? '').trim();
+      if (!txt) { if (!inf) return 'Informe o total da fatura.'; delete fats[d.k]; c.fats = fats; log('Conferência de fatura', `${c.nome} ${fmes(d.k)}: total removido`); toast('Total removido.'); return; }
+      const val = nval(txt); if (!isFinite(val)) return 'Informe um valor válido.'; if (!v.d || v.d > HOJE) return 'Escolha uma data até hoje.';
+      fats[d.k] = { v: r2(val), d: v.d }; c.fats = fats; log('Conferência de fatura', `${c.nome} ${fmes(d.k)}: ${mb(val)} em ${fd(v.d)}`);
+      const f = invoices(c).find(x => x.k === d.k), q = f && invCheck(c, f); toast(q && q.ok ? 'A fatura confere com o banco.' : 'Há diferença entre a fatura e o banco.');
+    } });
+};
 ACT.cardPay = (d, el, e, fk) => {
   const c = cardOf(d.id), fs = invoices(c).filter(f => f.rest > 0 && f.itens.some(t => t.st !== 'previsto')).reverse();
   if (!fs.length) { modal({ title: 'Nada a pagar', cancel: 'Fechar', body: '<p>Não há faturas com saldo em aberto.</p>' }); return; }
@@ -273,8 +286,8 @@ function txForm(t, pre = {}) {
   const subs = [...new Set(CATS.flatMap(c => c.subs))];
   modal({ title: isNew ? (c0 ? 'Nova compra — ' + c0.nome : 'Nova transação') : 'Editar transação', body: `<div class="fields">${F('Descrição', 'desc', { val: t?.desc, req: true, full: true })}
     ${F('Tipo', 'tipo', { val: t?.tipo || 'despesa', opts: Object.entries(TIPOS).filter(([k]) => !isNew || ['receita', 'despesa', 'resgate', 'venda_ativo', 'compra_ativo', 'ajuste'].includes(k)) })}
-    ${F('Valor', 'v', { type: 'number', val: t ? Math.abs(t.v) : '', req: true, attrs: 'min="0"', hint: 'Informe sem sinal; o tipo define se é entrada ou saída.' })}${F('Moeda', 'm', { val: t?.m || 'BRL', opts: ['BRL', 'USD', 'EUR'] })}
-    ${F('Data efetiva', 'd', { type: 'date', val: t?.d || HOJE, req: true })}${F('Data de competência', 'dc', { type: 'date', val: t?.dc || '', hint: 'Só se for diferente da efetiva.' })}
+    ${F('Valor', 'v', { type: 'number', val: t ? Math.abs(t.v) : pre.v || '', req: true, attrs: 'min="0"', hint: 'Informe sem sinal; o tipo define se é entrada ou saída.' })}${F('Moeda', 'm', { val: t?.m || 'BRL', opts: ['BRL', 'USD', 'EUR'] })}
+    ${F('Data efetiva', 'd', { type: 'date', val: t?.d || pre.d || HOJE, req: true })}${F('Data de competência', 'dc', { type: 'date', val: t?.dc || '', hint: 'Só se for diferente da efetiva.' })}
     ${F('Conta', 'conta', { val: t?.conta || (c0 ? (c0.mod === 'debito' ? c0.liq : '') : defConta()), opts: accOpts(false, true) })}${F('Cartão', 'cartao', { val: t?.cartao || pre.cartao || '', opts: cardOpts() })}
     ${F('Categoria', 'cat', { val: t?.cat || 'semcat', opts: catOpts() })}<label class="f" for="f-sub">Subcategoria<input id="f-sub" name="sub" list="subl" value="${esc(t?.sub || '')}"><datalist id="subl">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
     ${isNew ? F('Parcelas (crédito)', 'parc', { type: 'number', val: 1, attrs: 'min="1" max="24" step="1"' }) : ''}${F('Status', 'st', { val: t?.st || 'confirmado', opts: STX.filter(s => s !== 'cancelado').map(s => [s, s]) })}
@@ -415,6 +428,7 @@ ACT.newImp = d => {
     return `<div class="kpis" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))"><div class="kpi"><span class="l">Registros</span><span class="v">${s.lidos}</span></div><div class="kpi"><span class="l">Novos</span><span class="v up">${cnt('novo')}</span></div><div class="kpi"><span class="l">Duplicados</span><span class="v">${cnt('duplicado')}</span></div><div class="kpi"><span class="l">Revisar</span><span class="v warnc">${cnt('revisar') + cnt('previsto')}</span></div><div class="kpi"><span class="l">Inválidos</span><span class="v down">${cnt('inválido')}</span></div></div>
       <p class="note">${multi ? `Arquivo com ${r.alvos.length} origens: ${origens}` : `${r.alvo?.tipo === 'cartao' ? 'Fatura do cartão' : 'Extrato da conta'} <b>${esc(alvo)}</b>${r.alvo?.novo ? ' (nova)' : ''}`} · ${per[0] ? fd(per[0]) + ' a ' + fd(per[1]) : '—'} · ${esc(S.file.nome)} · ${esc(r.rotulo || '')}</p>
       ${(r.avisos || []).length ? `<ul class="note" style="margin:0 0 10px;padding-left:18px">${r.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+      ${(r.alertas || []).map(a => `<div class="callout warn" style="margin:0 0 10px">${esc(a)}</div>`).join('')}
       ${r.alvos?.some(a => a.tipo === 'conta') && parties ? `<div class="row" style="align-items:flex-end;gap:10px"><label class="f" style="flex:1;max-width:380px" for="f-titular">Seu nome como aparece nas transferências<input id="f-titular" name="titular" list="tit-list" value="${esc((S.opts.titular ?? (r.titular.nomes || []).join('; ')))}" placeholder="Ex.: Maria da Silva"><datalist id="tit-list">${r.titular.candidatos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
         <span class="note" style="flex:1">${r.titular.inferido ? `Identificado pelo arquivo: ${esc(r.titular.motivo || '')}. ` : (r.titular.nomes || []).length ? '' : 'Não deu para ter certeza de quem é o titular: escolha o seu nome na lista, se aparecer. '}Transferências para o mesmo nome contam como movimentação entre contas suas, não como receita ou despesa.</span></div>` : ''}
       ${propList()}

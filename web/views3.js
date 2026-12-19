@@ -276,6 +276,19 @@ function vCartoes() {
 }
 const cardInfo = (c, extra) => `<section class="panel"><div class="qa q4">${extra}</div>
   <dl class="cinfo"><div><dt>Cartão</dt><dd>${esc(c.nome)} ${fim4(c)}</dd></div><div><dt>Bandeira</dt><dd>${esc(c.band)}</dd></div><div><dt>Validade</dt><dd>${c.val}</dd></div>${c.mod === 'credito' ? `<div><dt>Fecha / vence</dt><dd>dia ${c.fecha} / dia ${c.venc}</dd></div>` : ''}<div><dt>Conta de pagamento</dt><dd>${esc(accOf(c.liq)?.nome || '—')}</dd></div><div><dt>Status</dt><dd>${badge(c.st)}</dd></div></dl></section>`;
+// Resultado da conferência da fatura com o total visto no app do banco
+function fatCheck(c, f) {
+  const q = invCheck(c, f), at = `data-id="${c.id}"`, bt = l => `<button class="btn sm" data-act="fatTotal" ${at} data-k="${f.k}">${l}</button>`;
+  if (!q) return `<div class="row sp gap"><span class="note" style="flex:1;margin:0">Arquivos de banco podem omitir compras. Compare o total com o app do banco.</span>${bt('Conferir com o banco')}</div>`;
+  const visto = `${mb(q.v)} em ${fd(q.d)}`;
+  if (q.ok) return `<div class="callout gap"><div class="row sp"><span style="flex:1"><b>Confere com o banco:</b> ${visto}.</span>${bt('Alterar')}</div></div>`;
+  const dica = q.dif > 0
+    ? 'Pode haver compras que o arquivo do banco não trouxe.' + (q.iof ? ' Há IOF de compra internacional nesta fatura: veja se a compra que o gerou está na lista, com o valor em reais.' : '')
+    : q.iguais.length ? `Tem exatamente esse valor: ${q.iguais.slice(0, 3).map(t => `${esc(t.desc)} (${fdm(t.d)}${t.st === 'previsto' ? ', parcela prevista' : ''})`).join(', ')}. Veja se está na fatura do banco.` : 'Veja se há compras repetidas, estornos ou parcelas previstas que não estão na fatura do banco.';
+  const dt = q.d < f.fech ? q.d : f.fech;
+  return `<div class="callout warn gap"><b>${q.dif > 0 ? 'Faltam' : 'Sobram'} ${mb(Math.abs(q.dif))}</b> em relação ao banco. Total informado: ${visto}. Compras registradas até esse dia: ${mb(q.calc)}.<br>${dica}
+    <div class="row" style="margin-top:8px;gap:8px">${q.dif > 0 && c.st === 'ativo' ? `<button class="btn sm" data-act="cardBuy" ${at} data-v="${q.dif}" data-d="${dt}">Registrar compra que falta</button>` : ''}${bt('Alterar total')}</div></div>`;
+}
 function creditDetail(c) {
   const fs = invoices(c), u = used(c), disp = c.lim - u, p = c.lim ? u / c.lim : 0, k = HOJE.slice(0, 7);
   const atual = [...fs].reverse().find(f => f.st === 'aberta'), sel = fs.find(f => f.k === UI.cartoes.fat) || atual || fs[0];
@@ -285,6 +298,7 @@ function creditDetail(c) {
   if (p >= c.alerta / 100) alerts.push(['warn', `Uso do limite em ${pct(p, 0)} — acima do alerta de ${c.alerta}%.`]);
   if (c.teto && gastoMes > c.teto * 0.8) alerts.push([gastoMes > c.teto ? 'err' : 'warn', `Compras do mês: ${mb(gastoMes)} de um teto planejado de ${mb(c.teto)}.`]);
   for (const f of fs) if (['fechada', 'vencida', 'parcialmente paga'].includes(f.st)) alerts.push([f.st === 'vencida' ? 'err' : 'warn', `Fatura de ${fmes(f.k)} ${f.st}: ${mb(f.rest)} com vencimento em ${fd(f.venc)}.`]);
+  for (const f of fs) { const q = f !== sel && invCheck(c, f); if (q && !q.ok) alerts.push(['warn', `Fatura de ${fmes(f.k)}: ${q.dif > 0 ? 'faltam' : 'sobram'} ${mb(Math.abs(q.dif))} em relação ao total do banco.`]); }
   if (atual && dDiff(HOJE, atual.venc) <= 20) alerts.push(['', `Fatura atual fecha em ${fd(atual.fech)} e vence em ${fd(atual.venc)}.`]);
   if (c.st !== 'ativo') alerts.unshift(['err', `Cartão ${c.st}: novas compras não podem ser registradas.`]);
   const fo = [...fs].sort((x, y) => x.k.localeCompare(y.k));
@@ -306,7 +320,8 @@ function creditDetail(c) {
   <section class="panel"><header><h2>${sel ? 'Compras da fatura de ' + fmesL(sel.k) : 'Compras'}</h2><label style="flex:0 1 200px"><span class="sr-only">Categoria</span><select data-chg="fatCat"><option value="">Todas as categorias</option>${catOpts('despesa').map(([v, l]) => `<option value="${v}" ${UI.cartoes.cat === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></header>
     ${itens.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Compra</th><th>Data</th><th class="n">Valor</th><th></th></tr></thead><tbody>
     ${itens.map(t => `<tr class="click ${t.st === 'cancelado' ? 'canc' : ''}" data-act="txOpen" data-id="${t.id}"><td><span class="txn"><span class="tico" style="--c:var(--p${catOf(t.cat).c})">${esc(catOf(t.cat).nome.slice(0, 1))}</span><span><b class="ds">${esc(t.desc)}</b><span class="sub">${esc(catOf(t.cat).nome)}${t.parc ? ` · parcela ${t.parc}${t.st === 'previsto' ? ' · prevista' : ''}` : ''}${t.estornado ? ' · estornada' : ''}</span></span></span></td><td>${fdm(t.d)}</td><td class="n ${t.v > 0 ? 'up' : ''}">${mb(t.v)}</td><td>${t.tipo === 'despesa' && !t.estornado && ACTIVE(t) && !t.parc ? `<button class="btn sm" data-act="estorno" data-id="${t.id}">Estornar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-    <p class="note">Total da fatura: ${mb(sel.total)}. O pagamento liquida a fatura e não repete as compras como despesas.</p>` : empty('Nenhuma compra nesta fatura')}</section>`;
+    <p class="note">Total da fatura: ${mb(sel.total)}. O pagamento liquida a fatura e não repete as compras como despesas.</p>` : empty('Nenhuma compra nesta fatura')}
+    ${sel ? fatCheck(c, sel) : ''}</section>`;
 }
 function debitDetail(c) {
   const a = accOf(c.liq), k = HOJE.slice(0, 7), L = T.filter(t => t.cartao === c.id).sort((x, y) => y.d.localeCompare(x.d)), g = -sum(L.filter(t => t.d.slice(0, 7) === k && ACTIVE(t)), t => t.v);

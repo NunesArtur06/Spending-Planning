@@ -48,6 +48,13 @@ class Wallet(Rec):
     contas: list[Id] = []
 
 
+class InvoiceTotal(BaseModel):
+    """Total da fatura visto no app do banco e o dia em que foi visto."""
+
+    v: float
+    d: DateStr
+
+
 class Card(Rec):
     nome: Name
     band: Text = ""
@@ -62,6 +69,7 @@ class Card(Rec):
     st: Literal["ativo", "bloqueado", "inativo"]
     alerta: float = 80
     teto: float = 0
+    fats: dict[MonthStr, InvoiceTotal] = {}
 
     @model_validator(mode="after")
     def _credit_days(self):

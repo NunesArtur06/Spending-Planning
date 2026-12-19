@@ -102,6 +102,7 @@ A documentação das rotas da API fica em <http://localhost:8000/docs> com o app
 
 - **Entradas e saídas das contas:** todo dinheiro que entra ou sai das contas, inclusive transferências entre contas suas e pagamento de fatura. Compras no cartão, aplicações e resgates ficam de fora. É a mesma regra do "Minhas Finanças" do Banco do Brasil.
 - **Receitas e despesas:** o que você ganhou e gastou, por categoria, com as compras no cartão e sem as transferências entre contas suas.
+- **Fatura do cartão:** é a soma das compras registradas. O arquivo do banco pode omitir compras: em *Cartões*, use *Conferir com o banco* para informar o total da fatura e ver se falta ou sobra algo. A importação também avisa quando há IOF de compra internacional sem a compra.
 - **Saldo das contas:** quando o arquivo não informa o saldo, o app usa uma estimativa e pede o valor real no painel.
 
 ## Dados

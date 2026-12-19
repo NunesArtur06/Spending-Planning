@@ -67,6 +67,12 @@ function invoices(c) {
     return f;
   }).sort((a, b) => b.k.localeCompare(a.k));
 }
+// Total informado pelo usuário × compras registradas. Compras depois do dia em que o total foi visto ficam de fora da comparação; parcelas entram desde a abertura da fatura
+function invCheck(c, f) {
+  const inf = c.fats && c.fats[f.k]; if (!inf) return null;
+  const its = f.itens.filter(t => t.d <= inf.d || t.parc), calc = r2(-sum(its, t => t.v)), dif = r2(inf.v - calc);
+  return { ...inf, calc, dif, ok: Math.abs(dif) < 0.005, iguais: dif < 0 ? its.filter(t => Math.abs(t.v - dif) < 0.005) : [], iof: dif > 0 && its.some(t => /\biof\b.*(internac|exterior)/.test(norm(t.desc))) };
+}
 function used(c) { return c.mod === 'credito' ? r2(sum(invoices(c), f => f.rest)) : 0; }
 function cardDebt() { return sum(CARDS.filter(c => c.mod === 'credito'), c => conv(used(c), 'BRL')); }
 // Dívida dos cartões no dia d, fatura por fatura: o que foi pago a mais numa (ex.: compras anteriores ao arquivo importado) não abate as outras
