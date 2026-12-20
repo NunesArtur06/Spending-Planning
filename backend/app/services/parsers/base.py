@@ -10,15 +10,6 @@ from datetime import date, datetime
 import chardet
 
 
-class MappingRequiredError(Exception):
-    """Raised when a generic CSV requires explicit column mapping from the user."""
-
-    def __init__(self, headers: list[str], sample_rows: list[list[str]]) -> None:
-        super().__init__("CSV column mapping is required for this account.")
-        self.headers = headers
-        self.sample_rows = sample_rows
-
-
 class StatementParseError(Exception):
     """Arquivo reconhecido mas com conteúdo inválido. Mensagem em PT, pensada para o usuário."""
 
@@ -34,9 +25,6 @@ class ParsedTransaction:
     occurred_at: date
     amount: float
     raw_description: str
-    clean_description: str
-    suggested_kind: str  # income | expense | internal_transfer | investment | split_reimbursement
-    source_file: str
     raw_category: str | None = None
 
 
@@ -180,10 +168,6 @@ def find_column(headers: list[str], *aliases: str) -> int | None:
     return None
 
 
-def kind_from_amount(amount: float) -> str:
-    return "income" if amount > 0 else "expense"
-
-
 class StatementParser(ABC):
     @abstractmethod
     def parse(
@@ -192,6 +176,4 @@ class StatementParser(ABC):
         *,
         user_id: str,
         account_id: str,
-        filename: str,
-        custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]: ...

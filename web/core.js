@@ -55,7 +55,6 @@ function movs(f, to) {
   return { ent: r2(ent), sai: r2(sai), res: r2(ent - sai) };
 }
 const DISP_TIPOS = ['corrente', 'poupanca', 'pagamento', 'especie'];
-function contasDisp() { return ACCOUNTS.filter(a => a.st === 'ativa' && DISP_TIPOS.includes(a.tipo)).map(a => a.id); }
 
 function invoices(c) {
   const map = {}; const g = k => (map[k] = map[k] || { k, itens: [], total: 0, pago: 0 });
@@ -246,7 +245,7 @@ const ICONS = {
   inv: 'M3 17l6-6 4 4 8-8M15 7h6v6', pagar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h3', rel: 'M5 20V11M11 20V5M17 20v-6M3 20h18', docs: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h6',
   cfg: 'M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5 16 16', bell: 'M6 9a6 6 0 1 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9M10 20.5a2 2 0 0 0 4 0',
   help: 'M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19zM9.2 9.2a2.9 2.9 0 0 1 5.6.9c0 1.9-2.8 2.6-2.8 2.6M12 16.8v.1', moon: 'M20.5 14A8.5 8.5 0 1 1 10 3.5a6.6 6.6 0 0 0 10.5 10.5z',
-  sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4', menu: 'M3 6h18M3 12h18M3 18h18', x: 'M6 6l12 12M18 6 6 18',
+  sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4', x: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', swap: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5', left: 'M15 18l-6-6 6-6', right: 'M9 18l6-6-6-6', copy: 'M8 8h12v12H8zM4 16V4h12',
   shield: 'M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z', plane: 'M21 4 3 11l7 2.5L12.5 21zM10 13.5 21 4', home: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5',
   book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5', nfc: 'M8 9a4.5 4.5 0 0 1 0 6M11.5 6.5a8 8 0 0 1 0 11M15 4a11.5 11.5 0 0 1 0 16', go: 'M7 17 17 7M8.5 7H17v8.5', more: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
@@ -261,11 +260,6 @@ const BADGE = { confirmado: 'ok', conciliado: 'ok', paga: 'ok', ativa: 'ok', ati
 const badge = s => `<span class="bd ${BADGE[s] || 'mut'}">${esc(s)}</span>`;
 const bar = (p, cls = '', mk) => `<div class="bar"><i class="${cls || (p >= 1 ? 'err' : p >= 0.8 ? 'warn' : '')}" style="width:${Math.max(0, Math.min(100, p * 100))}%"></i>${mk != null ? `<span class="mk" style="left:${mk * 100}%"></span>` : ''}</div>`;
 const empty = (t, s = '') => `<div class="empty"><b>${esc(t)}</b>${esc(s)}</div>`;
-const delta = (cur, prev, inv = false, fmt = mb, showPct = true) => {
-  if (prev == null || !isFinite(prev)) return '<span class="mut">sem dados para comparar</span>';
-  const d = cur - prev, p = prev ? d / Math.abs(prev) : NaN, good = inv ? d <= 0 : d >= 0;
-  return `<span class="${Math.abs(d) < 0.005 ? 'mut' : good ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${fmt(Math.abs(d))}${isFinite(p) && showPct ? ` (${pct(Math.abs(p))})` : ''}</span>`;
-};
 
 function F(label, name, o = {}) {
   const { type = 'text', val = '', opts = null, req = false, attrs = '', hint = '', full = false } = o; const id = 'f-' + name; let inp;
@@ -338,11 +332,6 @@ function bars(el, { labels, series, fmt = mb, onClick, tips }) {
   el.innerHTML = s; el.onclick = onClick ? e => { const r = e.target.closest('[data-i]'); if (r) onClick(+r.dataset.i); } : null;
   el.onkeydown = onClick ? e => { const r = e.target.closest('[data-i]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(+r.dataset.i); } } : null;
 }
-function spark(vals, color = 'var(--acc)') {
-  const v = vals.filter(x => x != null); if (v.length < 2) return ''; const lo = Math.min(...v), hi = Math.max(...v), W = 120, H = 28;
-  const pts = vals.map((x, i) => x == null ? null : `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 2 - (hi === lo ? 0.5 : (x - lo) / (hi - lo)) * (H - 4)).toFixed(1)}`).filter(Boolean).join(' ');
-  return `<svg class="sp" width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
-}
 
 /* ---------- Tooltip ---------- */
 {
@@ -356,7 +345,7 @@ function spark(vals, color = 'var(--acc)') {
 /* ---------- Estado da interface ---------- */
 const TXF0 = { q: '', de: '', ate: '', conta: '', cartao: '', cat: '', tipo: '', mov: '', st: '', og: '' };
 const UI = {
-  dash: { per: 'mes', cf: '', ct: '', cat: 'despesa', contas: null },
+  dash: { per: 'mes', cf: '', ct: '', cat: 'despesa' },
   tx: { tab: 'lanc', ...TXF0, sort: 'd', dir: -1, sel: new Set(), lim: 60 },
   contas: { inst: '', tipo: '', m: '', st: 'ativa' },
   cartoes: { sel: null, fat: null, cat: '' },

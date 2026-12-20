@@ -2,7 +2,6 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,27 +18,15 @@ logger = logging.getLogger("finance")
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    settings.validate_for_runtime()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         run_migrations()
-        if settings.app_mode == "local":
-            with get_session_factory()() as db:
-                ensure_user_seeded(db)
+        with get_session_factory()() as db:
+            ensure_user_seeded(db)
         yield
 
     application = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
-
-    if settings.cors_origin_list:
-        application.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_origin_list,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-            expose_headers=["Content-Disposition"],
-        )
 
     @application.middleware("http")
     async def no_stale_cache(request: Request, call_next):
@@ -67,7 +54,7 @@ def create_app() -> FastAPI:
 
     @application.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:
-        return {"status": "ok", "mode": settings.app_mode, "version": settings.app_version}
+        return {"status": "ok", "version": settings.app_version}
 
     application.include_router(api_router)
 

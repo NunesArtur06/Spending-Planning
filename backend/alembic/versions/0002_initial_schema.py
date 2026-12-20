@@ -1,10 +1,9 @@
-"""document store for the web app
+"""esquema inicial: usuários, registros JSON do site e arquivos enviados
 
-Substitui as tabelas do modelo antigo (contas, transações, regras, alocações de salário)
-pelo armazenamento de registros JSON usado pelo site em web/. A tabela de usuários continua.
+O número continua 0002 para os bancos já criados não precisarem de nenhuma mudança.
 
 Revision ID: 0002
-Revises: 0001
+Revises:
 Create Date: 2026-12-15 10:00:00
 """
 from typing import Sequence, Union
@@ -13,26 +12,25 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0002"
-down_revision: Union[str, None] = "0001"
+down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-OLD_TABLES = [
-    "paycheck_run_items",
-    "paycheck_runs",
-    "transactions",
-    "paycheck_allocations",
-    "goals",
-    "categorization_rules",
-    "categories",
-    "accounts",
-]
-
 
 def upgrade() -> None:
-    for name in OLD_TABLES:
-        op.drop_table(name)
-
+    op.create_table(
+        "users",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("email", sa.String(length=255), nullable=False),
+        sa.Column("full_name", sa.String(length=255), nullable=False),
+        sa.Column("cpf_partial", sa.String(length=32), nullable=True),
+        sa.Column("currency_code", sa.String(length=8), nullable=False),
+        sa.Column("privacy_mode_default", sa.Boolean(), nullable=False),
+        sa.Column("onboarding_completed", sa.Boolean(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("email"),
+    )
     op.create_table(
         "records",
         sa.Column("user_id", sa.String(length=36), nullable=False),
@@ -60,6 +58,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError(
-        "Não há volta automática para o modelo antigo. Exporte um backup JSON pelo app e recrie o banco."
-    )
+    op.drop_table("files")
+    op.drop_table("records")
+    op.drop_table("users")

@@ -1,6 +1,5 @@
 from app.services.parsers.banco_brasil import BancoDoBrasilCsvParser
 from app.services.parsers.base import (
-    StatementParseError,
     StatementParser,
     decode_bytes,
     normalize_text,
@@ -12,7 +11,6 @@ from app.services.parsers.ofx_parser import UniversalOfxParser
 
 PARSER_REGISTRY: dict[str, type[StatementParser]] = {
     "bb_csv": BancoDoBrasilCsvParser,
-    "banco_do_brasil_csv": BancoDoBrasilCsvParser,
     "nubank_account_csv": NubankAccountCsvParser,
     "nubank_card_csv": NubankCardCsvParser,
     "ofx": UniversalOfxParser,
@@ -49,17 +47,6 @@ def detect_preset(raw_bytes: bytes, filename: str = "") -> str | None:
     return None
 
 
-def get_parser(parser_preset: str | None, filename: str = "", raw_bytes: bytes | None = None) -> StatementParser:
-    """
-    Escolhe o parser. O formato detectado no conteúdo tem prioridade sobre o preset da conta
-    quando os dois divergem (ex.: CSV enviado para uma conta configurada como OFX).
-    """
-    key = (parser_preset or "").strip().lower()
-    detected = detect_preset(raw_bytes, filename) if raw_bytes is not None else None
-    if detected is None and (filename or "").lower().endswith((".ofx", ".qfx")):
-        detected = "ofx"
-    if detected and detected != key:
-        key = detected
-    if key not in PARSER_REGISTRY:
-        raise StatementParseError("Formato sem leitor próprio: use o leitor automático de CSV.")
-    return PARSER_REGISTRY[key]()
+def get_parser(preset: str) -> StatementParser:
+    """Leitor do formato identificado por detect_preset."""
+    return PARSER_REGISTRY[preset]()

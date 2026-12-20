@@ -4,14 +4,11 @@ DEFAULT_SETTINGS: dict = {
     "nome": "Você",
     "email": "",
     "foto": "",
-    "idioma": "pt-BR",
     "base": "BRL",
-    "fuso": "America/Sao_Paulo",
     "fmtData": "br",
     "loc": "pt-BR",
     "tema": "sistema",
     "saldoMin": 300,
-    "twofa": False,
     "notif": {"venc": True, "orc": True, "cartao": True, "saldo": True, "metas": True, "imp": True},
 }
 

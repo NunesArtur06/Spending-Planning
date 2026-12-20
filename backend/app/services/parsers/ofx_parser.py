@@ -8,8 +8,6 @@ from app.services.parsers.base import (
     ParsedTransaction,
     StatementParseError,
     StatementParser,
-    clean_description,
-    kind_from_amount,
 )
 
 
@@ -39,8 +37,6 @@ class UniversalOfxParser(StatementParser):
         *,
         user_id: str,
         account_id: str,
-        filename: str,
-        custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
         try:
             ofx = OfxParser.parse(io.BytesIO(_normalize_ofx_bytes(raw_bytes)))
@@ -80,9 +76,6 @@ class UniversalOfxParser(StatementParser):
                         occurred_at=dt,
                         amount=amount,
                         raw_description=raw_desc,
-                        clean_description=clean_description(raw_desc),
-                        suggested_kind=kind_from_amount(amount),
-                        source_file=filename,
                     )
                 )
         return results

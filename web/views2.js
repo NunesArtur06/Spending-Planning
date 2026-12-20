@@ -322,8 +322,8 @@ function vCfg() {
   let body = '';
   if (u.tab === 'perfil') body = `<form id="cfgForm" class="panel plain" style="max-width:820px" novalidate>
     <div class="row" style="gap:16px;margin-bottom:18px"><span class="av" style="width:64px;height:64px;font-size:22px">${S.foto ? `<img src="${S.foto}" alt="Foto do perfil">` : esc(initials(S.nome))}</span><label class="btn" for="cfgfoto">Alterar foto<input id="cfgfoto" type="file" accept="image/*" data-chg="cfgFoto" style="position:absolute;left:-9999px"></label>${S.foto ? '<button type="button" class="btn link" data-act="cfgFotoDel">Remover</button>' : ''}</div>
-    <div class="fields">${F('Nome', 'nome', { val: S.nome, req: true })}${F('E-mail', 'email', { type: 'email', val: S.email })}${F('Idioma', 'idioma', { val: S.idioma, opts: [['pt-BR', 'Português (Brasil)']] })}${F('Moeda-base', 'base', { val: S.base, opts: [['BRL', 'Real (BRL)'], ['USD', 'Dólar (USD)'], ['EUR', 'Euro (EUR)']], hint: 'Totais consolidados são convertidos para esta moeda.' })}
-    ${F('Fuso horário', 'fuso', { val: S.fuso, opts: [['America/Sao_Paulo', 'Brasília (UTC−3)'], ['America/Manaus', 'Manaus (UTC−4)'], ['America/Noronha', 'Fernando de Noronha (UTC−2)'], ['Europe/Lisbon', 'Lisboa']] })}${F('Formato de data', 'fmtData', { val: S.fmtData, opts: [['br', 'dd/mm/aaaa'], ['iso', 'aaaa-mm-dd']] })}
+    <div class="fields">${F('Nome', 'nome', { val: S.nome, req: true })}${F('E-mail', 'email', { type: 'email', val: S.email })}${F('Moeda-base', 'base', { val: S.base, opts: [['BRL', 'Real (BRL)'], ['USD', 'Dólar (USD)'], ['EUR', 'Euro (EUR)']], hint: 'Totais consolidados são convertidos para esta moeda.' })}
+    ${F('Formato de data', 'fmtData', { val: S.fmtData, opts: [['br', 'dd/mm/aaaa'], ['iso', 'aaaa-mm-dd']] })}
     ${F('Formato de número', 'loc', { val: S.loc, opts: [['pt-BR', '1.234,56'], ['en-US', '1,234.56']] })}${F('Tema', 'tema', { val: S.tema, opts: [['sistema', 'Seguir o sistema'], ['claro', 'Claro'], ['escuro', 'Escuro']] })}</div>
     <div class="row gap"><button class="btn pri" data-act="cfgSave">Salvar preferências</button></div></form>`;
   else if (u.tab === 'cats') {
@@ -334,7 +334,7 @@ function vCfg() {
       <td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="catEdit" data-id="${c.id}">Editar</button>${n ? `<button class="btn sm" data-act="catMove" data-id="${c.id}">Reclassificar</button>` : ''}<button class="btn sm" data-act="catArch" data-id="${c.id}">${c.arq ? 'Reativar' : 'Arquivar'}</button><button class="btn sm danger" data-act="catDelete" data-id="${c.id}" ${n ? `disabled title="Possui ${n} lançamentos"` : SYS_CATS.includes(c.id) ? 'disabled title="Categoria do sistema"' : ''}>Excluir</button></div></td></tr>`; }).join('')}</tbody></table></div>`).join('')}`;
   } else if (u.tab === 'notif') body = `<section class="panel plain" style="max-width:720px">${[['venc', 'Alertas de vencimento', 'Contas a pagar vencidas ou vencendo em até 7 dias'], ['orc', 'Alertas de orçamento', 'Ao atingir os percentuais definidos em cada orçamento'], ['cartao', 'Limites de cartão', 'Uso do limite acima do alerta configurado no cartão'], ['saldo', 'Saldo baixo', 'Conta disponível abaixo do valor mínimo abaixo'], ['metas', 'Metas em risco', 'Ritmo insuficiente ou prazo vencido'], ['imp', 'Falhas de importação e conciliação', 'Arquivos com erro e lançamentos aguardando conciliação']].map(([k, l, s]) => `<label class="ck" style="align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--rule)"><input type="checkbox" data-chg="cfgNotif" data-k="${k}" ${S.notif[k] ? 'checked' : ''} style="margin-top:3px"><span><b>${l}</b><br><span class="note">${s}</span></span></label>`).join('')}
     <div class="fields gap">${F('Saldo mínimo para alerta (' + S.base + ')', 'saldoMin', { type: 'number', val: S.saldoMin, attrs: 'data-chg="cfgMin"' })}</div><p class="note">Percentuais de orçamento ficam em Orçamentos; alertas de limite ficam em cada cartão.</p></section>`;
-  else body = `<div class="g2"><section class="panel plain"><h2>Autenticação e sessão</h2><label class="ck"><input type="checkbox" data-chg="cfg2fa" ${S.twofa ? 'checked' : ''}> Verificação em duas etapas</label><p class="note">No modo local, o app roda só no seu computador e não pede login. Login, senha e verificação em duas etapas ficam com o provedor de autenticação quando o app for publicado.</p>
+  else body = `<div class="g2"><section class="panel plain"><h2>Acesso</h2><p class="note">O app roda só no seu computador e não pede login.</p>
       <div class="list"><div class="li"><span><span class="t">Este navegador · esta sessão</span><br><span class="s">${esc(navigator.platform || 'Dispositivo atual')} · servidor ${esc(location.host)}</span></span><span class="s">${badge(SYNC.state === 'off' ? 'com falhas' : 'ativa')}</span></div></div></section>
     <section class="panel plain"><h2>Privacidade e dados</h2><ul style="margin:0 0 12px;padding-left:18px;font-size:14px"><li>CVV e número completo de cartão nunca são armazenados.</li><li>Identificadores de contas aparecem mascarados.</li><li>O app só registra e analisa: não faz pagamentos, transferências nem qualquer operação bancária.</li><li>Dados e documentos ficam no seu computador, na pasta <code>data</code> do projeto (banco SQLite e arquivos enviados).</li></ul>
       <div class="row"><button class="btn" data-act="dataExp">${ic('copy', 18)} Baixar backup (JSON)</button><label class="btn" for="restfile">Restaurar backup<input id="restfile" type="file" accept=".json,application/json" data-chg="dataRest" style="position:absolute;left:-9999px"></label></div>
@@ -349,8 +349,8 @@ ACT.cfgTab = d => { UI.cfg.tab = d.v; go('configuracoes'); };
 ACT.cfgTab2 = d => { UI.cfg.tab = d.v; render(); };
 ACT.cfgSave = () => {
   const v = Object.fromEntries(new FormData($('#cfgForm'))); if (!v.nome.trim()) { toast('Informe o nome.'); return; }
-  const ch = ['base', 'fmtData', 'loc', 'tema', 'fuso'].filter(k => SETTINGS[k] !== v[k]);
-  Object.assign(SETTINGS, { nome: v.nome.trim(), email: v.email, idioma: v.idioma, base: v.base, fuso: v.fuso, fmtData: v.fmtData, loc: v.loc, tema: v.tema });
+  const ch = ['base', 'fmtData', 'loc', 'tema'].filter(k => SETTINGS[k] !== v[k]);
+  Object.assign(SETTINGS, { nome: v.nome.trim(), email: v.email, base: v.base, fmtData: v.fmtData, loc: v.loc, tema: v.tema });
   applyTheme(); profileUpd(); log('Preferências alteradas', ch.join(', ') || 'perfil'); toast('Preferências salvas.' + (ch.includes('base') ? ` Totais agora em ${v.base}.` : '')); render();
 };
 ACT.cfgFoto = (d, el) => {
@@ -363,7 +363,6 @@ ACT.cfgFoto = (d, el) => {
 ACT.cfgFotoDel = () => { SETTINGS.foto = ''; profileUpd(); render(); };
 ACT.cfgNotif = (d, el) => { SETTINGS.notif[d.k] = el.checked; log('Notificações', `${d.k} ${el.checked ? 'ativado' : 'desativado'}`); badgeUpd(); };
 ACT.cfgMin = (d, el) => { SETTINGS.saldoMin = nval(el.value) || 0; badgeUpd(); };
-ACT.cfg2fa = (d, el) => { SETTINGS.twofa = el.checked; log('Segurança', 'Verificação em duas etapas ' + (el.checked ? 'ativada' : 'desativada')); toast(el.checked ? 'Verificação em duas etapas ativada.' : 'Verificação em duas etapas desativada.'); };
 ACT.audQ = (d, el) => { UI.cfg.aq = el.value; keepFocus('audq', render); };
 ACT.dataExp = async () => { try { await downloadBackup(); toast('Backup baixado.'); } catch (e) { toast('Não foi possível gerar o backup: ' + e.message); } };
 /* Ações que trocam todos os dados: o modal só fecha quando o servidor confirma */
@@ -417,7 +416,6 @@ function notifPanel() {
 }
 ACT.notif = () => { const p = $('#npanel'); p.hidden = !p.hidden; $('#nbtn').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) notifPanel(); };
 ACT.nGo = d => { const x = $('#npanel')._n[+d.i]; $('#npanel').hidden = true; if (x.tab) UI.tx.tab = x.tab; go(x.go); };
-ACT.menu = () => $('#side').classList.toggle('open');
 /* Menu lateral: módulos essenciais à vista; os demais ficam em "Mais" */
 const NAV_MAIN = ['dashboard', 'transacoes', 'orcamentos', 'metas', 'investimentos'];
 const NAV_SHORT = { transacoes: 'Transações', metas: 'Metas' };
@@ -433,10 +431,9 @@ ACT.navMore = (d, btn) => {
 ACT.profile = () => { UI.cfg.tab = 'perfil'; go('configuracoes'); };
 ACT.help = () => modal({ title: 'Ajuda e suporte', cancel: 'Fechar', wide: true, body: `<div class="g2"><div><h3>Como os números são calculados</h3><ul style="padding-left:18px;margin:0 0 14px">
   <li><b>Entradas e saídas das contas</b>: tudo o que entra e sai das contas, inclusive transferências entre contas suas e pagamento de fatura; compras no cartão, aplicações e resgates ficam de fora. É a mesma regra do "Minhas Finanças" do Banco do Brasil.</li><li><b>Receitas e despesas</b>: o que você ganhou e gastou de verdade, por categoria. Transferências entre contas próprias não são receita nem despesa.</li><li>Compra no cartão de crédito é despesa na data da compra; o pagamento da fatura não a repete.</li><li>Aporte em investimento é movimentação patrimonial, não consumo.</li><li>Metas e carteiras não aumentam o patrimônio.</li><li>Lançamentos previstos e pendentes ficam fora dos saldos até a confirmação.</li><li>Importações não duplicam lançamentos: o identificador do banco e a conciliação evitam cópias.</li></ul>
-  <h3>Atalhos</h3><p class="note" style="margin:0">Use Tab para navegar e Enter para abrir itens. Gráficos mostram valores ao passar o mouse ou focar com o teclado; clique em barras e categorias para ver as transações.</p>
-  <h3 class="gap">Atendimento</h3><p style="margin:0">E-mail: suporte@exemplo.com<br>Horário: dias úteis, 9h às 18h</p></div>
-  <div><h3>Pontos em aberto da especificação e o que o protótipo supõe</h3><ol style="padding-left:18px;margin:0;font-size:14px">
-  <li>Integração bancária: só importação de extratos (OFX ou CSV de qualquer banco). O app não faz operações bancárias.</li><li>Câmbio: cotação fixa de referência (USD 5,42), com data e fonte exibidas.</li><li>Cotações de ativos: informadas pelo usuário, com data.</li><li>Metas compartilhadas: participantes registrados por nome, sem permissões.</li><li>Saúde financeira: 4 critérios com pesos iguais.</li><li>Recorrências: apenas previstas, sem pagamento automático.</li><li>Documentos: OFX, CSV, PDF, JPG e PNG até 10 MB.</li><li>Backup: exportação e restauração em JSON em Configurações; a exclusão apaga tudo de verdade.</li><li>Tributação: taxas registradas como despesa; impostos não detalhados.</li><li>Parcelamentos: parcelas iguais, uma por fatura; estorno parcial permitido.</li></ol></div></div>` });
+  <h3>Atalhos</h3><p class="note" style="margin:0">Use Tab para navegar e Enter para abrir itens. Gráficos mostram valores ao passar o mouse ou focar com o teclado; clique em barras e categorias para ver as transações.</p></div>
+  <div><h3>O que o app faz e o que não faz</h3><ul style="padding-left:18px;margin:0;font-size:14px">
+  <li>Integração bancária: só importação de extratos (OFX ou CSV de qualquer banco). O app não faz operações bancárias.</li><li>Câmbio: cotação fixa de referência (USD 5,42), com data e fonte exibidas.</li><li>Cotações de ativos: informadas pelo usuário, com data.</li><li>Metas compartilhadas: participantes registrados por nome, sem permissões.</li><li>Saúde financeira: 4 critérios com pesos iguais.</li><li>Recorrências: apenas previstas, sem pagamento automático.</li><li>Documentos: OFX, CSV, PDF, JPG e PNG até 10 MB.</li><li>Backup: exportação e restauração em JSON em Configurações; a exclusão apaga tudo de verdade.</li><li>Tributação: taxas registradas como despesa; impostos não detalhados.</li><li>Parcelamentos: parcelas iguais, uma por fatura; estorno parcial permitido.</li></ul></div></div>` });
 ACT.theme = () => { const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches); SETTINGS.tema = dark ? 'claro' : 'escuro'; applyTheme(); log('Tema alterado', SETTINGS.tema); if (route() === 'configuracoes') render(); };
 function applyTheme() {
   const r = document.documentElement; if (SETTINGS.tema === 'claro') r.dataset.theme = 'light'; else if (SETTINGS.tema === 'escuro') r.dataset.theme = 'dark'; else delete r.dataset.theme;
@@ -482,7 +479,7 @@ let enterT; function enter() { const m = $('#main'); m.classList.add('enter'); c
   document.addEventListener('click', e => { if (!e.target.closest('#navmore') && !e.target.closest('#navmorebtn')) navMoreClose(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#navmore').hidden) { navMoreClose(); $('#navmorebtn').focus(); } });
   addEventListener('resize', navMoreClose); addEventListener('scroll', navMoreClose, true);
-  $('#menuBtn').innerHTML = ic('menu'); $('#qico').innerHTML = ic('search', 18); $('#nico').innerHTML = ic('bell'); $('#hbtn').innerHTML = ic('help');
+  $('#qico').innerHTML = ic('search', 18); $('#nico').innerHTML = ic('bell'); $('#hbtn').innerHTML = ic('help');
   try { const t = localStorage.getItem('fin-tema'); if (t) SETTINGS.tema = t; } catch (e) { }
   applyTheme(); profileUpd();
   $('#nav').addEventListener('click', () => $('#side').classList.remove('open'));

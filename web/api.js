@@ -7,7 +7,6 @@ const SYNC = { base: null, timer: null, busy: false, again: false, fails: 0, sta
 async function api(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (typeof opts.body === 'string') headers['Content-Type'] = 'application/json';
-  try { const tok = localStorage.getItem('fin-token'); if (tok) headers.Authorization = 'Bearer ' + tok; } catch (e) { }
   let r;
   try { r = await fetch(API + path, { ...opts, headers }); }
   catch (e) { const err = new Error('Sem conexão com o servidor. Verifique se o backend está rodando.'); err.offline = true; throw err; }
@@ -44,7 +43,7 @@ function resetUI() {
   Object.assign(UI.rel, { ini: MONTHS[0], fim: cur, ma: nextK(cur, -1), mb: cur });
   Object.assign(UI.cartoes, { sel: CARDS[0]?.id || null, fat: null, cat: '' });
   Object.assign(UI.orc, { mes: cur, cal: cur, dia: null });
-  UI.metas.sel = null; UI.tx.sel.clear(); UI.dash.contas = null;
+  UI.metas.sel = null; UI.tx.sel.clear();
 }
 /* Fotografia mensal da carteira, para o histórico de investimentos */
 function updateInvSnap() {
@@ -140,7 +139,6 @@ function flushOnExit() {
   const cur = snapshot(), ch = diffSnap(SYNC.base, cur); if (!ch.n) return;
   const body = JSON.stringify(ch.body); if (body.length > 60000) return;
   const headers = { 'Content-Type': 'application/json' };
-  try { const tok = localStorage.getItem('fin-token'); if (tok) headers.Authorization = 'Bearer ' + tok; } catch (e) { }
   fetch(API + '/changes', { method: 'POST', body, headers, keepalive: true }).then(r => { if (r.ok) SYNC.base = cur; }).catch(() => { });
 }
 

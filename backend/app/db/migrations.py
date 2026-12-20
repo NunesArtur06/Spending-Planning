@@ -1,4 +1,4 @@
-"""Aplica as migrações Alembic na inicialização (substitui o antigo create_all)."""
+"""Aplica as migrações Alembic na inicialização."""
 
 from alembic.config import Config
 from sqlalchemy import inspect

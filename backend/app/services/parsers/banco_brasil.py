@@ -3,10 +3,8 @@ from app.services.parsers.base import (
     ParsedTransaction,
     StatementParseError,
     StatementParser,
-    clean_description,
     decode_bytes,
     find_column,
-    kind_from_amount,
     normalize_text,
     parse_date_flex,
     parse_number,
@@ -31,8 +29,6 @@ class BancoDoBrasilCsvParser(StatementParser):
         *,
         user_id: str,
         account_id: str,
-        filename: str,
-        custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
         headers, rows = read_csv_rows(decode_bytes(raw_bytes))
         if not headers:
@@ -86,9 +82,6 @@ class BancoDoBrasilCsvParser(StatementParser):
                     occurred_at=occurred,
                     amount=amount,
                     raw_description=full_raw,
-                    clean_description=clean_description(full_raw),
-                    suggested_kind=kind_from_amount(amount),
-                    source_file=filename,
                     raw_category=raw_cat or None,
                 )
             )

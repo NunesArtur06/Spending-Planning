@@ -8,7 +8,7 @@ function demoGenerate() {
   const HOJE = DEMO_HOJE, RND = rng(20261214);
   const rv = (a, b) => r2(a + RND() * (b - a)), pick = a => a[Math.floor(RND() * a.length)];
 
-  Object.assign(SETTINGS, { nome: 'Alex Silva', email: 'alex@exemplo.com', twofa: true });
+  Object.assign(SETTINGS, { nome: 'Alex Silva', email: 'alex@exemplo.com' });
   CATS.push(...DEFAULT_CATS.map(c => ({ ...c, subs: [...c.subs] })));
 
   ACCOUNTS.push(

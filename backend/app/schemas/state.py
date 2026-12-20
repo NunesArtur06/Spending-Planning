@@ -233,14 +233,11 @@ class UserSettings(BaseModel):
     nome: Annotated[str, StringConstraints(max_length=120)] = "Você"
     email: Annotated[str, StringConstraints(max_length=255)] = ""
     foto: Annotated[str, StringConstraints(max_length=2_000_000)] = ""
-    idioma: Literal["pt-BR"] = "pt-BR"
     base: Currency = "BRL"
-    fuso: Text = "America/Sao_Paulo"
     fmtData: Literal["br", "iso"] = "br"
     loc: Literal["pt-BR", "en-US"] = "pt-BR"
     tema: Literal["sistema", "claro", "escuro"] = "sistema"
     saldoMin: float = 300
-    twofa: bool = False
     notif: dict[str, bool] = Field(
         default_factory=lambda: {"venc": True, "orc": True, "cartao": True, "saldo": True, "metas": True, "imp": True}
     )
@@ -273,11 +270,6 @@ MONTH_KEYED = {"budgets", "inv_hist"}
 SETTINGS_KIND = "settings"
 SETTINGS_ID = "main"
 ALL_KINDS = [*LIST_KINDS, *MAP_KINDS]
-
-
-class MapItem(BaseModel):
-    id: Id
-    value: Any
 
 
 class ChangesIn(BaseModel):

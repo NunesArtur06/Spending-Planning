@@ -91,7 +91,7 @@ def detect_origin(raw: bytes, filename: str, preset: str | None) -> dict:
             except ValueError:
                 data = None
         return _origin(tipo="cartao", inst="Nubank", cod="260", chave="nubank:cartao", data_arquivo=data)
-    if preset in ("bb_csv", "banco_do_brasil_csv"):
+    if preset == "bb_csv":
         return _bb_origin(raw)
     if preset == "ofx":
         return _ofx_origin(raw)

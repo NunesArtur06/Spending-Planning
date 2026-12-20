@@ -3,10 +3,8 @@ from app.services.parsers.base import (
     ParsedTransaction,
     StatementParseError,
     StatementParser,
-    clean_description,
     decode_bytes,
     find_column,
-    kind_from_amount,
     parse_date_flex,
     parse_number,
     read_csv_rows,
@@ -26,8 +24,6 @@ class NubankAccountCsvParser(StatementParser):
         *,
         user_id: str,
         account_id: str,
-        filename: str,
-        custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
         headers, rows = read_csv_rows(decode_bytes(raw_bytes), delimiter=",")
         if not headers:
@@ -63,9 +59,6 @@ class NubankAccountCsvParser(StatementParser):
                     occurred_at=occurred,
                     amount=amount,
                     raw_description=raw_desc,
-                    clean_description=clean_description(raw_desc),
-                    suggested_kind=kind_from_amount(amount),
-                    source_file=filename,
                 )
             )
         return results

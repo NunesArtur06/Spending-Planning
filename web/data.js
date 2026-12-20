@@ -13,13 +13,13 @@ const HOJE = (() => { const t = new Date(); return ds(t.getFullYear(), t.getMont
 /* Início do histórico: recalculado a partir dos registros (api.js → recalc) */
 let DATA_INI = HOJE.slice(0, 8) + '01';
 
-/* Câmbio: valor de 1 unidade da moeda em BRL. Cotação fixa; a fonte automática é ponto em aberto. */
+/* Câmbio: valor de 1 unidade da moeda em BRL. Cotação fixa. */
 const FX = { BRL: 1, USD: 5.42, EUR: 5.87 };
 const FXINFO = { data: '2026-12-12', fonte: 'Tabela de câmbio de referência' };
 
 const DEFAULT_SETTINGS = {
-  nome: 'Você', email: '', foto: '', idioma: 'pt-BR', base: 'BRL', fuso: 'America/Sao_Paulo',
-  fmtData: 'br', loc: 'pt-BR', tema: 'sistema', saldoMin: 300, twofa: false,
+  nome: 'Você', email: '', foto: '', base: 'BRL',
+  fmtData: 'br', loc: 'pt-BR', tema: 'sistema', saldoMin: 300,
   notif: { venc: true, orc: true, cartao: true, saldo: true, metas: true, imp: true },
 };
 const SETTINGS = structuredClone(DEFAULT_SETTINGS);

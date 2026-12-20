@@ -430,12 +430,12 @@ def _row_id(file_id: str, ext: str, pos: int) -> str:
 EMPTY = "Nenhum lançamento encontrado no arquivo. Verifique se ele não está vazio ou corrompido."
 
 
-def _parse_rows(raw: bytes, filename: str, preset: str, user_id: str, target_id: str) -> list[dict]:
+def _parse_rows(raw: bytes, preset: str, user_id: str, target_id: str) -> list[dict]:
     """Linhas de um formato com leitor próprio (Nubank, Banco do Brasil, OFX)."""
-    parser = get_parser(preset, filename, raw)
+    parser = get_parser(preset)
     return [{"pos": i, "d": it.occurred_at.isoformat(), "banco": it.raw_description, "v": round(it.amount, 2),
              "ext": it.external_id, "cat_banco": it.raw_category, "erro": None}
-            for i, it in enumerate(parser.parse(raw, user_id=user_id, account_id=target_id, filename=filename), start=1)]
+            for i, it in enumerate(parser.parse(raw, user_id=user_id, account_id=target_id), start=1)]
 
 
 def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, opts: dict | None, today: date) -> dict:
@@ -457,7 +457,7 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
         origin = detect_origin(raw, filename, preset)
         base = {"formato": preset, "rotulo": PARSER_LABELS.get(preset), "origem": origin, "nome_arquivo": filename, "avisos": []}
         # Formato conhecido: lê o arquivo antes de pedir o destino, para recusar logo um arquivo corrompido
-        if not _parse_rows(raw, filename, preset, user_id, ""):
+        if not _parse_rows(raw, preset, user_id, ""):
             raise StatementParseError(EMPTY)
 
     # ----- destino: a conta ou o cartão de cada linha -----
@@ -478,7 +478,7 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
             return {**base, "mapeado": True, "precisa_alvo": True, "linhas": [], "propostas": [], "resumo": {}}
         kind, tid = target
         if lines is None:
-            rows = _parse_rows(raw, filename, preset, user_id, tid)
+            rows = _parse_rows(raw, preset, user_id, tid)
         else:
             rows, counter = lines, OccurrenceCounter()
             for r in rows:
@@ -550,14 +550,14 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
 
     ctx.file_accounts = {g["tid"] for g in groups if g["kind"] == "conta"}
     for g in groups:
-        _dedupe(ctx, g["rows"], g["kind"], g["tid"])
+        _dedupe(ctx, g["rows"], g["kind"])
         ctx.file_T.extend(_as_tx(r) for r in g["rows"] if r.get("acao") == "criar")
     _pair_transfers(ctx, all_rows)
     for g in groups:
-        _refunds(ctx, g["rows"], g["kind"], g["tid"])
+        _refunds(ctx, g["rows"], g["kind"])
     _installments_future(ctx, all_rows)
     for g in groups:
-        _recurrences(ctx, g["rows"], g["kind"], g["tid"])
+        _recurrences(ctx, g["rows"], g["kind"])
     _investments(ctx, all_rows)
     _balance(ctx, all_rows, {g["tid"]: g["origin"] for g in groups if g["kind"] == "conta"})
 
@@ -711,13 +711,13 @@ def _holders(ctx: Ctx, rows: list[dict], leitura=None) -> tuple[list[str], dict]
         p = _party(r)
         acct = r.get("_tid") if r.get("_kind") == "conta" else None
         if acct:
-            moves[round(abs(r["v"]), 2)].append((acct, r["v"], _d(r["d"]), p["nome"] if p["dir"] else None, r))
+            moves[round(abs(r["v"]), 2)].append((acct, r["v"], _d(r["d"]), p["nome"] if p["dir"] else None))
         if p["nome"] and p["dir"]:
             parties.append((r, p, acct))
     for t in ctx.T:
         if t.get("conta") and t.get("tipo") in ("transferencia", "receita", "despesa") and t.get("st") != "cancelado" and t.get("v"):
             p = parse_party(t.get("banco") or t.get("desc") or "")
-            moves[round(abs(t["v"]), 2)].append((t["conta"], t["v"], _d(t["d"]), p["nome"] if p["dir"] else None, None))
+            moves[round(abs(t["v"]), 2)].append((t["conta"], t["v"], _d(t["d"]), p["nome"] if p["dir"] else None))
 
     dirs: dict[str, set] = defaultdict(set)
     for r, p, acct in parties:
@@ -733,7 +733,7 @@ def _holders(ctx: Ctx, rows: list[dict], leitura=None) -> tuple[list[str], dict]
         if not acct:
             continue
         best = 0.0
-        for o_acct, o_v, o_d, o_name, o_row in moves[round(abs(r["v"]), 2)]:
+        for o_acct, o_v, o_d, o_name in moves[round(abs(r["v"]), 2)]:
             if o_acct == acct or abs(o_v + r["v"]) >= 0.005 or abs((o_d - _d(r["d"])).days) > 2:
                 continue
             if o_name and (same_person(o_name, [p["nome"]]) or same_person(p["nome"], [o_name])):
@@ -968,7 +968,7 @@ def _classify_card_row(ctx: Ctx, r: dict, card: dict | None, rows: list[dict], m
         return
     inst = _inst_of(r, True)
     if inst:
-        _installment(ctx, r, inst, rows, max_d, card)
+        _installment(ctx, r, inst, rows, max_d)
         return
     if r["v"] > 0:
         r.update(tipo="estorno")
@@ -991,7 +991,7 @@ def _inst_of(r: dict, card: bool) -> tuple[int, int, str] | None:
     return None
 
 
-def _installment(ctx: Ctx, r: dict, inst: tuple, rows: list[dict], max_d: str, card: dict | None) -> None:
+def _installment(ctx: Ctx, r: dict, inst: tuple, rows: list[dict], max_d: str) -> None:
     n, total, base = inst
     d = _d(r["d"])
     plain = [x["d"] for x in rows if x["v"] is not None and not _inst_of(x, True)]
@@ -1010,7 +1010,7 @@ def _installment(ctx: Ctx, r: dict, inst: tuple, rows: list[dict], max_d: str, c
         dc = add_months(d, -(n - 1))
     src = r["cartao"] or r["conta"]
     r["desc"] = friendly(base, {})
-    fam = _installment_family(ctx, src, r["desc"], n, total, r["v"], dc)
+    fam = _installment_family(ctx, src, r["desc"], total, r["v"], dc)
     if fam:
         pai, dc = fam["pai"], _d(fam.get("dc") or dc.isoformat())
     else:
@@ -1028,7 +1028,7 @@ def _installment(ctx: Ctx, r: dict, inst: tuple, rows: list[dict], max_d: str, c
     r["explic"] = f"Compra parcelada em {total}x feita em {dc.strftime('%d/%m/%Y')}; esta é a parcela {n}."
 
 
-def _installment_family(ctx: Ctx, src: str, desc: str, n: int, total: int, v: float, first: date) -> dict | None:
+def _installment_family(ctx: Ctx, src: str, desc: str, total: int, v: float, first: date) -> dict | None:
     """Compra parcelada já registrada a que esta parcela pertence: mesmo cartão ou conta, mesmo estabelecimento,
     mesmo número de parcelas, valor igual (o banco às vezes ajusta centavos) e primeira parcela em datas próximas."""
     mk = merchant_key(desc) or _nn(desc)
@@ -1156,7 +1156,7 @@ def _classify_account_row(ctx: Ctx, r: dict, acc: dict | None, holders: list[str
 
     inst_parc = _inst_of(r, False)
     if inst_parc and r["v"] < 0:
-        _installment(ctx, r, inst_parc, rows, max(x["d"] for x in rows if x["d"]), None)
+        _installment(ctx, r, inst_parc, rows, max(x["d"] for x in rows if x["d"]))
     elif r["v"] < 0:
         _expense(ctx, r)
     else:
@@ -1232,7 +1232,7 @@ def _classify_investment(ctx: Ctx, r: dict, nn: str, party: dict, inst: str) -> 
 
 
 # ----- duplicados -----
-def _dedupe(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
+def _dedupe(ctx: Ctx, rows: list[dict], kind: str) -> None:
     seen_ext: set[str] = set()
     fuzzy_used: set[str] = getattr(ctx, "fuzzy_used", set())
     ctx.fuzzy_used = fuzzy_used
@@ -1316,7 +1316,7 @@ def _dedupe(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
 
 
 # ----- estornos e reembolsos -----
-def _refunds(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
+def _refunds(ctx: Ctx, rows: list[dict], kind: str) -> None:
     used: set[str] = set()
     for r in rows:
         if r.get("acao") != "criar":
@@ -1447,7 +1447,7 @@ def _pair_transfers(ctx: Ctx, rows: list[dict]) -> None:
 
 
 # ----- recorrências e assinaturas -----
-def _recurrences(ctx: Ctx, rows: list[dict], kind: str, tid: str) -> None:
+def _recurrences(ctx: Ctx, rows: list[dict], kind: str) -> None:
     def src(x: dict) -> tuple[str, str]:
         return ("cartao", x["cartao"]) if x.get("cartao") and kind == "cartao" else ("conta", x.get("conta") or "")
 

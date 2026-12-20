@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 .venv/
@@ -17,3 +17,6 @@ extratos/
 # Configuração local
 .env
 .claude/
+
+# Testes: ficam só no computador
+backend/tests/

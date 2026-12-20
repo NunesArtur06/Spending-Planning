@@ -11,19 +11,13 @@ function srcName(t) { const c = t.cartao && cardOf(t.cartao), a = t.conta && acc
 ACT.dper = d => { UI.dash.per = d.v; render(); };
 ACT.dcust = (d, el) => { UI.dash[el.name] = el.value; render(); };
 ACT.dcat = d => { UI.dash.cat = d.v; render(); };
-ACT.goCat = d => { const u = UI.dash, P = period(u.per, u.cf, u.ct); goTx({ cat: d.c, de: P.f, ate: P.to }); };
 ACT.nav = d => go(d.v);
 ACT.health = () => {
   const h = health();
-  modal({ title: `Saúde financeira: ${h.score}/100`, cancel: 'Fechar', body: `<p class="note" style="margin-top:0">Quatro critérios com o mesmo peso (25 pontos cada), calculados com a ${h.base}. A pontuação cresce linearmente até a meta de cada critério. Pesos e fórmulas definitivos ainda são um ponto em aberto da especificação.</p>
+  modal({ title: `Saúde financeira: ${h.score}/100`, cancel: 'Fechar', body: `<p class="note" style="margin-top:0">Quatro critérios com o mesmo peso (25 pontos cada), calculados com a ${h.base}. A pontuação cresce linearmente até a meta de cada critério.</p>
     <div class="tbl"><table class="stack"><thead><tr><th>Critério</th><th>Situação atual</th><th>Referência</th><th class="n">Pontos</th></tr></thead><tbody>
     ${h.crit.map(c => `<tr><td>${esc(c.n)}<span class="sub">${esc(c.det)}</span></td><td>${esc(c.v)}</td><td>${esc(c.meta)}</td><td class="n"><b>${num(c.pts, 1)}</b> / 25</td></tr>`).join('')}
     <tr><td colspan="3"><b>Total</b></td><td class="n"><b>${h.score}</b> / 100</td></tr></tbody></table></div>` });
-};
-ACT.dashContas = () => {
-  const sel = UI.dash.contas || contasDisp();
-  modal({ title: 'Contas no saldo disponível', okLabel: 'Aplicar', body: `<p class="note" style="margin-top:0">Escolha as contas somadas no saldo disponível. Limites de crédito nunca entram nesse valor.</p>${ACCOUNTS.filter(a => a.st === 'ativa').map(a => `<label class="ck"><input type="checkbox" name="c_${a.id}" ${sel.includes(a.id) ? 'checked' : ''}> ${esc(a.nome)} <span class="mut">· ${money(saldo(a.id), a.m)}${a.tipo === 'investimento' ? ' · conta de investimento' : ''}</span></label>`).join('')}`,
-    ok: v => { const ids = Object.keys(v).filter(k => k.startsWith('c_')).map(k => k.slice(2)); if (!ids.length) return 'Selecione ao menos uma conta.'; UI.dash.contas = ids; } });
 };
 
 /* ================= CONTAS E CARTEIRAS ================= */
@@ -375,7 +369,6 @@ ACT.reproc = d => {
 const alvoOpts = () => [...accOpts().map(([v, l]) => [v, 'Conta · ' + l]), ...CARDS.filter(c => c.mod === 'credito' && c.st !== 'inativo').map(c => ['c:' + c.id, `Cartão de crédito · ${c.nome}${digs(c)}`])];
 const IMP_OK = ['ofx', 'qfx', 'csv', 'txt'];
 const IMP_TIPOS = ['despesa', 'receita', 'estorno', 'transferencia', 'pagamento_fatura', 'aporte', 'resgate'];
-const TAG_CLS = { 'mesma titularidade': 'mut', 'pagamento de fatura': 'mut', estorno: 'ok', reembolso: 'ok', assinatura: 'warn', recorrente: 'warn', investimento: 'mut', rendimento: 'ok', 'débito': 'mut' };
 ACT.newImp = d => {
   const pre0 = d.conta ? (cardOf(d.conta) ? 'c:' + d.conta : d.conta) : '';
   const S = { step: 1, alvo: pre0, file: null, opts: { recusadas: [], ajustes: {} }, res: null, edits: {}, busy: false, seq: 0 };

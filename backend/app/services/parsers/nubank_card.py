@@ -3,17 +3,12 @@ from app.services.parsers.base import (
     ParsedTransaction,
     StatementParseError,
     StatementParser,
-    clean_description,
     decode_bytes,
     find_column,
-    normalize_text,
     parse_date_flex,
     parse_number,
     read_csv_rows,
 )
-
-# Na fatura, o pagamento da fatura anterior aparece como crédito; é movimentação interna.
-CARD_PAYMENT_MARKERS = ("pagamento recebido", "pagamento de fatura", "pagamento fatura")
 
 
 class NubankCardCsvParser(StatementParser):
@@ -28,8 +23,6 @@ class NubankCardCsvParser(StatementParser):
         *,
         user_id: str,
         account_id: str,
-        filename: str,
-        custom_mapping: dict | None = None,
     ) -> list[ParsedTransaction]:
         headers, rows = read_csv_rows(decode_bytes(raw_bytes), delimiter=",")
         if not headers:
@@ -56,24 +49,12 @@ class NubankCardCsvParser(StatementParser):
             except StatementParseError as exc:
                 raise StatementParseError(exc.message, row=line_no) from exc
 
-            title_norm = normalize_text(raw_title)
-            if any(m in title_norm for m in CARD_PAYMENT_MARKERS):
-                kind = "internal_transfer"
-            elif amount < 0:
-                kind = "expense"
-            else:
-                # Estorno: reduz o gasto, não é renda. Mantemos como despesa positiva.
-                kind = "expense"
-
             results.append(
                 ParsedTransaction(
                     external_id=counter.external_id(user_id, account_id, occurred, amount, raw_title),
                     occurred_at=occurred,
                     amount=amount,
                     raw_description=raw_title,
-                    clean_description=clean_description(raw_title),
-                    suggested_kind=kind,
-                    source_file=filename,
                     raw_category=(row[cat_idx] or None) if cat_idx is not None and len(row) > cat_idx else None,
                 )
             )

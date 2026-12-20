@@ -9,7 +9,7 @@ function clickable(el, onClick) {
   el.onkeydown = onClick ? e => { const r = e.target.closest('[data-i]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(+r.dataset.i); } } : null;
 }
 /* Barras divergentes: entradas para cima, saídas para baixo */
-function dbars(el, { labels, a, b, names = ['Entradas', 'Saídas'], colors = ['url(#gHeroUp)', 'var(--lite)'], fmt = mb, onClick, tips }) {
+function dbars(el, { labels, a, b, names = ['Entradas', 'Saídas'], colors = ['var(--vio)', 'var(--lite)'], fmt = mb, onClick, tips }) {
   const W = el.clientWidth, H = el.clientHeight, pl = 48, pt = 8, pb = 24, iw = W - pl, ih = H - pt - pb;
   const m = niceMax(Math.max(1, ...a, ...b)), n = labels.length, gw = iw / n, bw = Math.max(3, Math.min(26, gw * 0.56)), y0 = pt + ih / 2, sc = ih / 2 / m;
   let s = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(names.join(' e '))} por período">`;
@@ -86,12 +86,6 @@ function gauge(el, { items, fmt = mb, center = '', label = 'Total' }) {
   el.innerHTML = s;
 }
 /* Minigráficos para os cartões de indicador */
-function sparkA(vals, color = 'var(--ink)') {
-  const v = vals.filter(x => x != null); if (v.length < 2) return ''; const lo = Math.min(...v), hi = Math.max(...v), W = 120, H = 34, id = 'sa' + (++GID);
-  const pts = vals.map((x, i) => [i / (vals.length - 1) * W, H - 3 - (hi === lo ? 0.5 : (x - lo) / (hi - lo)) * (H - 8)]);
-  let d = `M${pts[0][0]},${pts[0][1]}`; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2; d += `C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`; }
-  return `<svg class="sp" width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".25"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path d="${d}V${H}H0Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
-}
 function minib(vals, color = 'currentColor') {
   const hi = Math.max(...vals.map(Math.abs), 1), n = vals.length, W = n * 10;
   return `<svg class="mb" width="${W}" height="30" viewBox="0 0 ${W} 30" aria-hidden="true">${vals.map((v, i) => { const h = Math.max(2, Math.abs(v) / hi * 28); return `<rect x="${i * 10 + 1}" y="${30 - h}" width="7" height="${h}" rx="2" fill="${color}" opacity="${i === n - 1 ? 1 : 0.32}"/>`; }).join('')}</svg>`;
@@ -489,7 +483,7 @@ function vInv() {
       ${A.map(a => { const v = a.qtd * a.cot, r = v - a.qtd * a.pm; return `<tr><td><span class="row" style="flex-wrap:nowrap;gap:10px">${tk(a)}<span><b>${esc(a.tk)}</b><span class="sub">${esc(a.classe)} · ${num(a.qtd, a.qtd % 1 ? 2 : 0)} × ${money(a.pm, a.m)}</span></span></span></td><td class="n">${money(a.cot, a.m)}<span class="sub ${stale(a) ? 'warnc' : ''}">${stale(a) ? 'desatualizada · ' : ''}${fdm(a.dt)}</span><button class="btn link sm" data-act="invCot" data-id="${a.id}">atualizar</button></td><td class="n ${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '+' : ''}${money(r, a.m)}<span class="sub">${pct(r / (a.qtd * a.pm))}</span></td><td class="n"><b>${money(v, a.m)}</b>${a.m !== SETTINGS.base ? `<span class="sub">${mb(conv(v, a.m))}</span>` : ''}<span class="sub">${esc(a.inst)}</span></td></tr>`; }).join('')}</tbody></table></div></section>
     <section class="panel c12"><header><h2>Histórico de movimentações</h2></header><div class="tbl"><table class="stack"><thead><tr><th>Data</th><th>Tipo</th><th>Ativo</th><th class="n">Qtd.</th><th class="n">Valor</th></tr></thead><tbody>${movs.slice(0, 12).map(m => `<tr><td>${fd(m.d)}</td><td>${badge(m.tipo)}</td><td>${m.ativo ? esc(ASSETS.find(a => a.id === m.ativo)?.tk || '') : '—'}${m.obs ? `<span class="sub">${esc(m.obs)}</span>` : ''}</td><td class="n">${m.qtd ? num(m.qtd, m.qtd % 1 ? 2 : 0) : '—'}</td><td class="n ${m.v > 0 ? 'up' : ''}">${mb(m.v)}</td></tr>`).join('')}</tbody></table></div></section>
   </div>
-  <p class="note">Cotações informadas manualmente com data da última atualização. A fonte automática de preços é um ponto em aberto da especificação.</p>`;
+  <p class="note">Cotações informadas manualmente com data da última atualização.</p>`;
 }
 
 /* ================= CONTAS A PAGAR ================= */

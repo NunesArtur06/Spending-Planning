@@ -26,7 +26,7 @@ def get_state(
 ) -> dict:
     """Tudo o que o site precisa para abrir: preferências e todas as coleções do usuário."""
     state = store.load_state(db, user.id)
-    state["meta"] = {"today": today.isoformat(), "mode": settings.app_mode, "version": settings.app_version}
+    state["meta"] = {"today": today.isoformat(), "version": settings.app_version}
     return state
 
 
