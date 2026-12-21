@@ -350,9 +350,9 @@ ACT.concReport = () => {
 
 /* Importações e reprocessamento */
 function vImports() {
-  return `<p class="note" style="margin-top:0">Cada importação registra o arquivo de origem, a data e o resultado. Reprocessar um arquivo é seguro: lançamentos já importados são reconhecidos pelo identificador e não são duplicados.</p>
+  return `<p class="note" style="margin-top:0">Cada importação registra o arquivo de origem, a data e o resultado. Reprocessar um arquivo é seguro: lançamentos já importados são reconhecidos pelo identificador e não são duplicados. Se uma importação saiu errada, use <b>Desfazer</b>: o app mostra antes o que será removido e o que volta a ser como era.</p>
   <div class="tbl"><table class="stack"><thead><tr><th>Arquivo</th><th>Conta</th><th>Data</th><th class="n">Lidos</th><th class="n">Novos</th><th class="n">Duplicados</th><th class="n">Inválidos</th><th>Resultado</th><th></th></tr></thead><tbody>
-  ${IMPORTS.map(m => `<tr><td><b>${esc(m.arq)}</b></td><td>${esc(alvoNome(m.conta))}</td><td>${fd(m.d)} ${m.h}</td><td class="n">${m.lidos}</td><td class="n">${m.novos}</td><td class="n">${m.dup}</td><td class="n">${m.inv}</td><td>${esc(m.res)}</td><td><button class="btn sm" data-act="reproc" data-id="${m.id}">Reprocessar</button></td></tr>`).join('')}</tbody></table></div>`;
+  ${IMPORTS.map(m => `<tr><td><b>${esc(m.arq)}</b></td><td>${esc(alvoNome(m.conta))}</td><td>${fd(m.d)} ${m.h}</td><td class="n">${m.lidos}</td><td class="n">${m.novos}</td><td class="n">${m.dup}</td><td class="n">${m.inv}</td><td>${esc(m.res)}</td><td><span style="display:inline-flex;gap:6px"><button class="btn sm" data-act="reproc" data-id="${m.id}">Reprocessar</button>${m.desfazer ? `<button class="btn sm" data-act="undoImp" data-id="${m.id}">Desfazer</button>` : ''}</span></td></tr>`).join('')}</tbody></table></div>`;
 }
 const alvoNome = id => accOf(id)?.nome || (cardOf(id) ? `${cardOf(id).nome}${digs(cardOf(id))}` : '—');
 ACT.reproc = d => {
@@ -360,6 +360,38 @@ ACT.reproc = d => {
   if (m.file) { ACT.newImp({ conta: m.conta, pre: { file: m.file, nome: m.arq } }); return; }
   IMPORTS.unshift({ id: 'im' + Date.now(), arq: m.arq, conta: m.conta, d: HOJE, h: hora(), lidos: m.lidos, novos: 0, dup: m.lidos - m.inv, rev: 0, inv: m.inv, res: 'Reprocessamento — nenhum lançamento novo' });
   log('Reprocessamento', `${m.arq}: 0 novos, ${m.lidos - m.inv} já existentes`); toast(`Reprocessado: ${m.lidos - m.inv} registros já existiam${ex ? ` (${ex} vinculados a este arquivo)` : ''}. Nada foi duplicado.`); commit();
+};
+
+/* Desfazer uma importação: o backend guardou como cada registro estava antes dela.
+   O que ela criou é removido (a menos que algo lançado depois dependa disso); o que ela alterou
+   (lançamentos conciliados, cartões, aplicações) volta ao estado anterior, mantendo edições feitas depois. */
+ACT.undoImp = async d => {
+  const m = IMPORTS.find(x => x.id === d.id);
+  if (!m) return;
+  let p;
+  try { await flush(); p = await undoPreview(m.id); }
+  catch (e) { modal({ title: 'Não é possível desfazer', body: `<p style="margin-top:0">${esc(e.message)}</p>`, cancel: 'Fechar' }); return; }
+  const frase = lst => lst.map(r => `${r.n} ${r.nome}`).join(', ');
+  const itens = (lst, fn) => `<ul class="note" style="margin:6px 0 0;padding-left:18px">${lst.slice(0, 50).map(x => `<li>${fn(x)}</li>`).join('')}${lst.length > 50 ? `<li>e mais ${lst.length - 50}</li>` : ''}</ul>`;
+  const nomeKind = k => ({ transactions: 'Lançamento', accounts: 'Conta', cards: 'Cartão', categories: 'Categoria', series: 'Recorrência', assets: 'Aplicação', inv_movs: 'Movimentação', docs: 'Documento', imports: 'Importação', settings: 'Preferências' })[k] || k;
+  const sec = (titulo, lst, resumo, fn) => lst.length ? `<details class="gap"${lst.length <= 8 ? ' open' : ''}><summary><b>${titulo}</b>: ${esc(resumo)}</summary>${itens(lst, fn)}</details>` : '';
+  const editados = p.editados_depois;
+  const body = `<p style="margin-top:0">Desfazer a importação de <b>${esc(m.arq)}</b> (${fd(m.d)} ${esc(m.h || '')}) deixa seus dados como estavam antes dela.</p>
+    ${sec('Será removido', p.remover, frase(p.resumo.remover), x => `${nomeKind(x.kind)} · ${esc(x.label)}${x.editado ? ' <span class="bd warn">editado depois</span>' : ''}`)}
+    ${sec('Volta ao estado anterior', p.restaurar, frase(p.resumo.restaurar), x => `${nomeKind(x.kind)} · ${esc(x.label)}${x.campos_mantidos.length ? ` <span class="bd warn">sua edição em ${esc(x.campos_mantidos.join(', '))} fica</span>` : ''}`)}
+    ${sec('Fica como está', p.manter, frase(p.resumo.manter), x => `${nomeKind(x.kind)} · ${esc(x.label)} <span class="note">(${esc(x.motivo)})</span>`)}
+    ${editados ? `<div class="callout warn gap">${editados === 1 ? '1 registro foi alterado' : `${editados} registros foram alterados`} depois da importação. Lançamentos editados que a importação criou também saem; nos que já existiam, só o que a importação mudou é desfeito.</div>` : ''}
+    ${!p.remover.length && !p.restaurar.length ? '<p class="note">Nada para desfazer: o que essa importação gravou já foi alterado ou excluído.</p>' : ''}
+    <p class="note gap">A ação fica registrada no histórico de atividades. Para trazer o extrato de volta, é só importar o arquivo de novo.</p>`;
+  const dl = modal({ title: 'Desfazer importação', wide: true, body, okLabel: 'Desfazer importação', danger: true, ok: () => {
+    const b = dl.querySelector('footer .pri'); b.disabled = true; b.textContent = 'Desfazendo…';
+    undoImport(m.id).then(async r => {
+      dl.close(); await reload();
+      const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+      toast(`Importação desfeita: ${pl(r.lancamentos_removidos, 'lançamento removido', 'lançamentos removidos')}${r.restaurados ? `, ${pl(r.restaurados, 'registro restaurado', 'registros restaurados')}` : ''}${r.mantidos ? `, ${pl(r.mantidos, 'mantido por estar em uso', 'mantidos por estarem em uso')}` : ''}.`);
+    }).catch(e => { b.disabled = false; b.textContent = 'Desfazer importação'; const pe = dl.querySelector('.ferr'); pe.textContent = e.message; pe.hidden = false; });
+    return true;
+  } });
 };
 
 /* Assistente de importação de extrato.

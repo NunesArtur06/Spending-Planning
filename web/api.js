@@ -24,6 +24,9 @@ async function uploadFile(file) { const fd = new FormData(); fd.append('file', f
 async function analyzeUpload(file, opcoes) { const fd = new FormData(); fd.append('file', file); fd.append('opcoes', JSON.stringify(opcoes || {})); return apiJSON('/imports/analyze', { method: 'POST', body: fd }); }
 const analyzeStored = (id, opcoes) => apiJSON(`/imports/${encodeURIComponent(id)}/analyze`, { method: 'POST', body: JSON.stringify({ opcoes }) });
 const commitImport = (id, opcoes, edicoes) => apiJSON(`/imports/${encodeURIComponent(id)}/commit`, { method: 'POST', body: JSON.stringify({ opcoes, edicoes }) });
+/* Desfazer uma importação: prévia do que sai, do que volta ao estado anterior e do que fica; depois a confirmação */
+const undoPreview = id => apiJSON(`/imports/${encodeURIComponent(id)}/undo`);
+const undoImport = id => apiJSON(`/imports/${encodeURIComponent(id)}/undo`, { method: 'POST' });
 
 /* ---------- Estado derivado do conjunto de registros ---------- */
 function recalcData() {
