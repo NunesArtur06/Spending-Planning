@@ -106,6 +106,12 @@ def parse_date_flex(value: str) -> date:
 
 def parse_number(value: str, fmt: str = "BR") -> float:
     s = str(value or "").strip().replace("\u2212", "-").replace("\u2013", "-").replace("\xa0", " ")
+    # Texto sem nenhum algarismo ("abc", "N/A", "—") não é valor: sem isto a linha virava um lançamento de R$ 0,00.
+    # Célula vazia ou só com traço continua valendo zero (débito/crédito costumam vir com um dos lados em branco).
+    if re.fullmatch(r"[\s\-\u2014]*", s):
+        return 0.0  # vazio, ou só um traço no lugar do valor ("-", "—")
+    if not re.search(r"\d", s):
+        raise StatementParseError(f"valor inválido: '{s}'")
     negative = False
     # Sinal no fim ("50,00-"), comum em extratos exportados de sistemas antigos
     if re.fullmatch(r".*\d\s*-", s) and not s.startswith("-"):
