@@ -53,6 +53,8 @@ const SYS_CATS = ['transf', 'invest', 'fatura', 'ajuste', 'semcat'];
 /* Coleções (preenchidas pelo backend; sempre alteradas no lugar, nunca reatribuídas) */
 const CATS = [], ACCOUNTS = [], WALLETS = [], CARDS = [], T = [], IMPORTS = [], GOALS = [];
 const ASSETS = [], INV_MOVS = [], WATCH = [], SERIES = [], BILLS = [], DOCS = [], AUDIT = [];
+const RULES = [];  // regras de categoria criadas pelo usuário
+const NOTES = [];  // bloco de notas
 const BUDGETS = {};  // mês (AAAA-MM) → orçamento
 const LINKS = {};    // vínculos manuais ocorrência → transação
 const OVR = {};      // alterações de ocorrências específicas
@@ -66,7 +68,7 @@ const STORE = {
   accounts: [ACCOUNTS, 'lista'], wallets: [WALLETS, 'lista'], cards: [CARDS, 'lista'], categories: [CATS, 'lista'],
   transactions: [T, 'lista'], imports: [IMPORTS, 'lista'], goals: [GOALS, 'lista'], assets: [ASSETS, 'lista'],
   inv_movs: [INV_MOVS, 'lista'], watch: [WATCH, 'lista'], series: [SERIES, 'lista'], bills: [BILLS, 'lista'],
-  docs: [DOCS, 'lista'], audit: [AUDIT, 'lista'],
+  docs: [DOCS, 'lista'], audit: [AUDIT, 'lista'], rules: [RULES, 'lista'], notes: [NOTES, 'lista'],
   budgets: [BUDGETS, 'mapa'], links: [LINKS, 'mapa'], overrides: [OVR, 'mapa'], inv_hist: [INV_SNAP, 'mapa'],
 };
 function resetState() {

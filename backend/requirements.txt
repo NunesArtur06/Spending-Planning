@@ -7,3 +7,4 @@ alembic>=1.14.0
 ofxparse>=0.21
 chardet>=5.2.0
 python-multipart>=0.0.18
+openpyxl>=3.1

@@ -170,6 +170,7 @@ function vDash() {
         <div class="gpl">${goals.slice(0, 4).map(([g, i]) => `<button class="gp ${i.st === 'concluída' ? 'done' : ''}" data-act="goalPick" data-id="${g.id}"><span class="hd"><span class="kico">${ic(GICON[g.cat] || 'metas', 18)}</span><span class="t">${esc(g.nome)}</span>${['em risco', 'atrasada', 'concluída'].includes(i.st) ? badge(i.st) : ''}</span>${fsbar(i.p, i.st === 'em risco' ? 'sm warn' : i.st === 'atrasada' ? 'sm err' : 'sm')}<span class="ft"><span><b>${mb(i.res)}</b> ${pct(i.p, 0)}</span><span>Alvo: <b>${mb(g.alvo)}</b></span></span></button>`).join('')}</div>
         ${goals.length > 4 ? `<button class="btn link sm" data-act="nav" data-v="metas" style="margin-top:10px">Ver todas as ${goals.length} metas</button>` : ''}
       </section>
+      ${dashNotes()}
     </div>
     <div class="col dmid">
       <div class="dk3" style="--o:2">
@@ -506,7 +507,7 @@ function vPagar() {
     <td><div class="row" style="flex-wrap:nowrap;justify-content:flex-end">${aberto(o) ? `<button class="btn sm pri" data-act="oblPay" data-id="${esc(o.id)}">Registrar pagamento</button>` : ''}${o.kind !== 'fatura' && aberto(o) ? `<button class="btn sm" data-act="oblEdit" data-id="${esc(o.id)}">Editar</button>` : ''}${o.st === 'paga' && o.pagos[0]?.tx ? `<button class="btn sm" data-act="txOpen" data-id="${o.pagos[0].tx}">Ver pagamento</button>` : ''}</div></td></tr>`;
   const sel = (name, opts, all = 'Todos') => `<select data-chg="pagF" name="${name}"><option value="">${all}</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${u[name] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const kl = (tab, l) => `<button class="btn link sm" data-act="pagTab" data-v="${tab}">${l} →</button>`;
-  return `<div class="ph"><div><h1>Contas a pagar</h1><p>Obrigações, vencimentos e recorrências. Ocorrências futuras são previstas e só viram pagamento após a sua confirmação.</p></div><div class="row"><button class="btn pri" data-act="newBill">${ic('plus', 18)} Nova obrigação</button><button class="btn" data-act="pagExp">${ic('copy', 18)} Exportar CSV</button></div></div>
+  return `<div class="ph"><div><h1>Contas a pagar</h1><p>Obrigações, vencimentos e recorrências. Ocorrências futuras são previstas e só viram pagamento após a sua confirmação.</p></div><div class="row"><button class="btn pri" data-act="newBill">${ic('plus', 18)} Nova obrigação</button><button class="btn" data-act="pagExp">${ic('down', 18)} Exportar</button></div></div>
   <div class="kpis k4">
     ${kc('pagar', `A vencer nos próximos ${u.jan} dias`, mb(sum(aVencer, o => conv(o.rest, o.m))), `<span class="pill">${aVencer.length} contas</span>`, prox ? `próximo: ${esc(prox.nome)} em ${fdm(prox.venc)}` : '', `<div class="row sp" style="margin-top:8px">${seg('pagJan', u.jan, [[7, '7d'], [15, '15d'], [30, '30d']])}${kl('prox', 'Ver próximas')}</div>`)}
     ${kc('swap', 'Recorrentes por mês', mb(recMes), `<span class="pill">${SERIES.filter(s => s.st === 'ativa').length} séries</span>`, `${O.filter(aberto).length} pendentes até ${fd(OBL_FIM)}`, `<div style="margin-top:8px">${kl('rec', 'Ver recorrentes')}</div>`)}
@@ -544,7 +545,7 @@ function vRel() {
   const rows = [['mês', 'receitas', 'despesas', 'resultado', 'poupança acumulada'], ...ms.map((k, i) => [fmes(k), r2(mR[i]), r2(mD[i]), r2(mR[i] - mD[i]), r2(acc[i])])];
   REL_DATA = { rows, params: `${fmesL(ms[0])} a ${fmesL(ms.at(-1))}`, gen, titulo: 'Visão geral' };
   const mSel = n => `<select data-chg="relF" name="${n}">${MONTHS.map(k => `<option value="${k}" ${u[n] === k ? 'selected' : ''}>${fmesL(k)}</option>`).join('')}</select>`;
-  return `<div class="ph"><div><h1>Relatórios</h1><p>Análises a partir dos registros dos módulos. Relatórios não criam nem alteram lançamentos.</p></div><div class="row"><button class="btn" data-act="relCopy">${ic('copy', 18)} Copiar CSV</button><button class="btn" data-act="relShare">Compartilhar resumo</button></div></div>
+  return `<div class="ph"><div><h1>Relatórios</h1><p>Análises a partir dos registros dos módulos. Relatórios não criam nem alteram lançamentos.</p></div><div class="row">${relBtns()}</div></div>
   ${tabs('relTab', u.tab, [['geral', 'Visão geral'], ...REL_TABS])}
   <div class="filters"><label>De${mSel('ini')}</label><label>Até${mSel('fim')}</label><label>Meta de poupança (%)<input type="number" name="metaPoup" data-chg="relF" value="${u.metaPoup}" min="0" max="100" step="1"></label></div>
   <p class="note" style="margin:0 0 14px">Gerado em ${gen} · ${fmesL(ms[0])} a ${fmesL(ms.at(-1))} · Valores em ${SETTINGS.base}</p>

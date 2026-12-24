@@ -46,6 +46,7 @@ KIND_LABEL = {
     "inv_movs": ("movimentação de investimento", "movimentações de investimento"),
     "docs": ("documento", "documentos"),
     "imports": ("registro de importação", "registros de importação"),
+    "rules": ("contador de regra", "contadores de regras"),
     SETTINGS_KIND: ("preferência", "preferências"),
 }
 _MISSING = object()

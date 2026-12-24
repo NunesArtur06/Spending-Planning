@@ -52,6 +52,12 @@ O app começa vazio. Para conhecer as telas sem usar seus dados, clique em **Car
 
 Importar o mesmo arquivo de novo não duplica nada. As alterações são salvas automaticamente.
 
+**Mais recursos**
+
+- **Regras de categoria** (*Configurações → Regras de categoria*): "se a descrição contém *uber*, é Transporte". A regra pode olhar também o valor (exato ou numa faixa), a conta ou o cartão e se é entrada ou saída, e pode dar um nome padrão, pôr uma tag, ignorar o lançamento na importação ou só sugerir. Vale a primeira regra da lista que bater (arraste para mudar a ordem). As regras agem na importação; para os lançamentos que já existem, *Aplicar aos existentes* mostra antes o que muda e pode ser desfeito. Ao trocar a categoria de um lançamento, o app oferece *Sempre categorizar assim*.
+- **Exportar**: em *Transações*, *Exportar* baixa uma planilha (Excel ou CSV) com exatamente os lançamentos dos filtros da tela. *Relatórios* e *Contas a pagar* também exportam, e o relatório sai em PDF pelo botão *PDF* (use "Salvar como PDF" na janela de impressão).
+- **Notas**: valores a cobrar ou a pagar, lembretes e listas, com fotos e PDFs anexados. A nota fixada aparece no Dashboard. Quando o dinheiro passar de mão, *Virar lançamento* ou *Virar conta a pagar* cria o registro e fecha a nota. Notas não mexem nos saldos.
+
 ## Como o projeto funciona
 
 São duas partes, e o backend serve as duas no mesmo endereço:
@@ -74,10 +80,13 @@ O site carrega todos os dados ao abrir, faz os cálculos no navegador e envia ao
 | `web/views1.js` | Telas de transações, conciliação e o assistente de importação. |
 | `web/views2.js` | Telas de recorrências, documentos e configurações. |
 | `web/views3.js` | Dashboard, contas, cartões, metas, orçamento, investimentos, contas a pagar e relatórios. |
+| `web/views4.js` | Exportação (planilha e PDF), regras de categoria e notas. |
 | `web/api.js` | Conversa com o backend: carrega e salva os dados. |
 | `web/demo.js` | Dados de exemplo (todos fictícios). |
 | `backend/app/main.py` | Inicia a API e serve o site. |
-| `backend/app/api/v1/` | Rotas da API: dados (`state.py`), arquivos (`files.py`) e importação (`imports.py`). |
+| `backend/app/api/v1/` | Rotas da API: dados (`state.py`), arquivos (`files.py`), importação (`imports.py`), exportação (`exports.py`) e regras (`rules.py`). |
+| `backend/app/services/rules.py` | Regras de categoria: o teste de cada regra, a aplicação na importação e nos lançamentos existentes, e o desfazer. |
+| `backend/app/services/sheets.py` | Gera as planilhas (CSV e XLSX); `transactions_export.py` aplica os mesmos filtros da tela Transações. |
 | `backend/app/services/importer.py` | O coração da importação: classifica cada lançamento e sugere as configurações. |
 | `backend/app/services/parsers/` | Leitores de extrato: Nubank, Banco do Brasil e OFX têm leitor próprio; qualquer outro CSV passa pelo leitor automático (`auto_csv.py`). |
 | `backend/app/services/store.py` | Grava e lê os dados no banco. |
@@ -96,7 +105,7 @@ A documentação das rotas da API fica em <http://localhost:8000/docs> com o app
 - **Parcelas**: liga as parcelas da mesma compra e prevê as próximas.
 - **Assinaturas, Pix agendados e contas mensais**: viram lembretes em *Contas a pagar*.
 - **Aplicações e resgates** (Caixinha, RDB, CDB, Tesouro, fundos…): vão para *Investimentos*.
-- **Categorias**: aprende com o que você já classificou antes.
+- **Categorias**: aprende com o que você já classificou antes. Suas regras de categoria vêm por cima disso, e o que você muda na prévia vale mais que tudo.
 
 ## Como os totais são calculados
 
@@ -108,6 +117,6 @@ A documentação das rotas da API fica em <http://localhost:8000/docs> com o app
 ## Dados
 
 - Tudo fica no seu computador, na pasta `data/`.
-- **Backup:** *Configurações → Baixar backup*; para voltar, *Restaurar backup*.
+- **Backup:** *Configurações → Baixar backup* (inclui regras e notas; os arquivos anexados ficam em `data/arquivos`); para voltar, *Restaurar backup*.
 - **Zerar o app:** *Configurações → Apagar todos os dados*. Ou pare o servidor e apague a pasta `data/`.
 - Para mudar onde os dados ficam, copie `backend/.env.example` para `backend/.env` e ajuste `DATABASE_URL` e `FILES_DIR`.
