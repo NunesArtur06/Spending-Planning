@@ -33,6 +33,7 @@ from app.services.parsers.base import (
 )
 from app.services.parsers.auto_csv import ler as ler_csv
 from app.services.parsers.auto_csv import rotulo as rotulo_csv
+from app.services.rules import apply_to_rows as apply_rules_to_rows
 from app.services.parsers.origin import BANK_CODES, PAYMENT_ACCOUNT_BANKS, bank_from_text, bank_key, detect_origin
 
 SYSTEM_CATS = {"transf", "invest", "fatura", "ajuste", "semcat"}
@@ -295,6 +296,7 @@ class Ctx:
         self.T: list[dict] = cols.get("transactions", [])
         self.series: list[dict] = cols.get("series", [])
         self.assets: list[dict] = cols.get("assets", [])
+        self.rules: list[dict] = cols.get("rules", [])
         self.cat_ids = {c["id"] for c in self.cats}
         self.cat_tipo = {c["id"]: c.get("tipo") for c in self.cats}
         self.opts = opts
@@ -548,6 +550,9 @@ def analyze(state: dict, raw: bytes, filename: str, file_id: str, user_id: str, 
                 if not r["erro"] and r.get("tipo") != "pagamento_fatura":
                     r["extra"].setdefault("fat", f"{tid}:{due.isoformat()[:7]}")
 
+    # Regras do usuário: depois da sugestão automática e antes da prévia
+    apply_rules_to_rows(ctx.rules, all_rows, ctx.cat_ids)
+
     ctx.file_accounts = {g["tid"] for g in groups if g["kind"] == "conta"}
     for g in groups:
         _dedupe(ctx, g["rows"], g["kind"])
@@ -639,7 +644,7 @@ def _as_tx(r: dict) -> dict:
 
 def _public_row(r: dict) -> dict:
     keys = ("pos", "id", "d", "dc", "desc", "banco", "v", "ext", "tipo", "cat", "sub", "conta", "cartao", "situacao", "acao",
-            "motivo", "tags", "notas", "match", "erro", "raw_d", "raw_v", "futuro", "explic", "provavel")
+            "motivo", "tags", "notas", "match", "erro", "raw_d", "raw_v", "futuro", "explic", "provavel", "regra", "sugestao")
     return {k: r.get(k) for k in keys if k in r}
 
 
@@ -1676,9 +1681,24 @@ def build_changes(state: dict, result: dict, edits: dict, today: date, hora: str
             up["series"].append(d)
 
     novos = conc = 0
+    rule_uses: Counter = Counter()
     for r in rows:
         e = (edits or {}).get(str(r["pos"])) or {}
+        sug = r.get("sugestao") if e.get("aceitar") else None
+        if sug:
+            # Sugestão de regra aceita na prévia: vale como se a regra tivesse sido aplicada (as edições da pessoa vencem)
+            a = sug.get("acoes") or {}
+            e = {**{k: a[k] for k in ("desc", "cat", "sub") if a.get(k)}, **({"acao": "ignorar"} if a.get("ignorar") else {}), **e}
+            if a.get("tag"):
+                r["extra"]["tags"] = sorted({*(r["extra"].get("tags") or []), a["tag"]})
+            r["extra"]["regra"] = sug["id"]
+            r["regra"] = {"id": sug["id"], "nome": sug.get("nome", "")}
+            if a.get("ignorar"):
+                r["pular"] = f"Ignorado pela regra {sug.get('nome', '')}"
+                r["situacao"] = "novo"
         acao = e.get("acao") or r.get("acao")
+        if r.get("regra") and not r.get("erro") and ((acao == "criar" and not r.get("pular")) or (acao == "ignorar" and r.get("pular") and r.get("situacao") == "novo")):
+            rule_uses[r["regra"]["id"]] += 1
         if r.get("erro") or acao == "ignorar":
             continue
         if acao == "conciliar" and r.get("match"):
@@ -1711,6 +1731,8 @@ def build_changes(state: dict, result: dict, edits: dict, today: date, hora: str
               "banco": r["banco"][:500], "hist": [dict(x) for x in h_imp]}
         if r.get("dc"):
             tx["dc"] = r["dc"]
+        if e.get("cat") and e["cat"] != r.get("cat") and not (sug and e["cat"] == (sug.get("acoes") or {}).get("cat")):
+            tx["catManual"] = True
         changed_type = tipo != r["tipo"]
         for k, v in r["extra"].items():
             if k.startswith("_") or (changed_type and k in ("tid", "fat", "pai", "reembolso")):
@@ -1779,6 +1801,11 @@ def build_changes(state: dict, result: dict, edits: dict, today: date, hora: str
                            "st": "confirmado", "og": "importacao", "conta": d["conta"], "cat": "ajuste", "hist": [dict(x) for x in h_imp]}
 
     up["transactions"] = list(updated.values()) + list(tx_out.values())
+
+    # Contador de uso das regras
+    for rule in cols.get("rules", []):
+        if rule_uses.get(rule["id"]):
+            up["rules"].append({**rule, "usos": int(rule.get("usos") or 0) + rule_uses[rule["id"]], "ultimo_uso": today.isoformat()})
 
     # Histórico, documento e auditoria
     summ = result["resumo"]

@@ -197,7 +197,7 @@ function concItems() {
 }
 function vTx() {
   const u = UI.tx, conc = concItems();
-  const head = `<div class="ph"><div><h1>Transações e extratos</h1><p>Lançamentos manuais, importados e gerados pelo sistema, em um só lugar.</p></div><div class="row"><button class="btn pri" data-act="newTx">${ic('plus', 18)} Nova transação</button><button class="btn" data-act="newTrf">${ic('swap', 18)} Transferir</button><button class="btn" data-act="newImp">${ic('up', 18)} Importar extrato</button></div></div>
+  const head = `<div class="ph"><div><h1>Transações e extratos</h1><p>Lançamentos manuais, importados e gerados pelo sistema, em um só lugar.</p></div><div class="row"><button class="btn pri" data-act="newTx">${ic('plus', 18)} Nova transação</button><button class="btn" data-act="newTrf">${ic('swap', 18)} Transferir</button><button class="btn" data-act="newImp">${ic('up', 18)} Importar extrato</button><button class="btn" data-act="txExport">${ic('down', 18)} Exportar</button></div></div>
   ${tabs('txTab', u.tab, [['lanc', 'Lançamentos'], ['conc', 'Conciliação', conc.length], ['imp', 'Importações', IMPORTS.length]])}`;
   if (u.tab === 'conc') return head + vConc(conc);
   if (u.tab === 'imp') return head + vImports();
@@ -214,7 +214,7 @@ function vTx() {
   <p class="note" style="margin:0 0 10px">${L.length} lançamentos · nas contas: entradas ${mb(E)}, saídas ${mb(S)} · por categoria: receitas ${mb(R)}, despesas ${mb(D)} (só confirmados e conciliados; receitas e despesas não contam transferências, aportes e pagamentos de fatura)</p>
   ${L.length ? `<div class="tbl"><table class="stack"><thead><tr><th><input type="checkbox" data-chg="txAll" aria-label="Selecionar todos os visíveis" ${allSel ? 'checked' : ''}></th>${th('d', 'Data')}${th('desc', 'Descrição')}${th('cat', 'Categoria')}<th>Conta ou cartão</th><th>Tipo</th><th>Status</th>${th('v', 'Valor', 'n')}</tr></thead><tbody>
   ${vis.map(t => `<tr class="click ${u.sel.has(t.id) ? 'sel' : ''} ${t.st === 'cancelado' ? 'canc' : ''}" data-act="txOpen" data-id="${t.id}"><td><input type="checkbox" data-chg="txSel" data-id="${t.id}" aria-label="Selecionar ${esc(t.desc)}" ${u.sel.has(t.id) ? 'checked' : ''}></td><td>${fd(t.d)}</td>
-    <td><span class="ds">${esc(t.desc)}</span><span class="sub">${ORIG[t.og]}${t.parc ? ' · parcela ' + t.parc : ''}${t.tid ? ' · ' + t.tid : ''}${t.ext ? ' · ' + esc(t.ext) : ''}</span></td><td>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ''}</td>
+    <td><span class="ds">${esc(t.desc)}</span>${(t.tags || []).map(g => ` <span class="pill">${esc(g)}</span>`).join('')}<span class="sub">${ORIG[t.og]}${t.parc ? ' · parcela ' + t.parc : ''}${t.tid ? ' · ' + t.tid : ''}${t.ext ? ' · ' + esc(t.ext) : ''}</span></td><td>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ''}</td>
     <td>${esc(srcName(t))}</td><td>${TIPOS[t.tipo]}</td><td>${badge(t.st)}</td><td class="n ${t.v > 0 ? 'up' : ''}"><b>${money(t.v, t.m)}</b></td></tr>`).join('')}</tbody></table></div>
   ${L.length > u.lim ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="txMore">Mostrar mais (${L.length - u.lim} restantes)</button></div>` : ''}` : empty('Nenhum lançamento encontrado', 'Ajuste a busca ou os filtros.')}
   ${u.sel.size ? `<div class="batch"><b>${u.sel.size} selecionados</b><select id="bcat" aria-label="Nova categoria">${catOpts().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><button class="btn sm" data-act="batchCat">Aplicar categoria</button><button class="btn sm" data-act="batchConf">Confirmar</button><button class="btn sm danger" data-act="batchCanc">Cancelar lançamentos</button><button class="btn sm" data-act="batchClear">Limpar seleção</button></div>` : ''}`;
@@ -228,7 +228,8 @@ ACT.txMore = () => { UI.tx.lim += 60; render(); };
 ACT.txSel = (d, el) => { el.checked ? UI.tx.sel.add(d.id) : UI.tx.sel.delete(d.id); render(); };
 ACT.txAll = (d, el) => { const vis = txFiltered().slice(0, UI.tx.lim); vis.forEach(t => el.checked ? UI.tx.sel.add(t.id) : UI.tx.sel.delete(t.id)); render(); };
 ACT.batchClear = () => { UI.tx.sel.clear(); render(); };
-ACT.batchCat = () => { const c = $('#bcat').value; let n = 0; for (const id of UI.tx.sel) { const t = T.find(x => x.id === id); if (t.cat !== c) { t.hist.push({ d: HOJE, h: hora(), a: `Categoria: ${catOf(t.cat).nome} → ${catOf(c).nome}`, u: 'Você' }); t.cat = c; t.sub = ''; n++; } } log('Edição em lote', `${n} lançamentos reclassificados para ${catOf(c).nome}`); UI.tx.sel.clear(); toast(`${n} lançamentos reclassificados.`); commit(); };
+ACT.batchCat = () => { const c = $('#bcat').value; let n = 0; for (const id of UI.tx.sel) { const t = T.find(x => x.id === id); if (t.cat !== c) { t.hist.push({ d: HOJE, h: hora(), a: `Categoria: ${catOf(t.cat).nome} → ${catOf(c).nome}`, u: 'Você' }); t.cat = c; t.sub = ''; t.catManual = true; n++; } } log('Edição em lote', `${n} lançamentos reclassificados para ${catOf(c).nome}`);
+  const sel = T.filter(t => UI.tx.sel.has(t.id)); UI.tx.sel.clear(); if (!(n && offerRule(sel, c))) toast(`${n} lançamentos reclassificados.`); commit(); };
 ACT.batchConf = () => { let n = 0; for (const id of UI.tx.sel) { const t = T.find(x => x.id === id); if (t.st === 'pendente' || t.st === 'previsto') { if (t.d > HOJE) continue; t.st = 'confirmado'; t.hist.push({ d: HOJE, h: hora(), a: 'Confirmado em lote', u: 'Você' }); n++; } } log('Confirmação em lote', `${n} lançamentos`); UI.tx.sel.clear(); toast(n ? `${n} lançamentos confirmados.` : 'Nenhum lançamento pendente ou previsto até hoje na seleção.'); commit(); };
 ACT.batchCanc = () => {
   const n = UI.tx.sel.size;
@@ -253,11 +254,11 @@ function txDrawer(id) {
     ${t.m !== SETTINGS.base ? `<p class="note">${mb(tv(t))} em ${SETTINGS.base}, cotação ${num(FX[t.m] / FX[SETTINGS.base], 4)} (${esc(FXINFO.fonte)}, ${fd(FXINFO.data)}). O valor original é preservado.</p>` : ''}
     <div class="row" style="margin:10px 0 16px">${badge(t.st)} <span class="bd mut">${TIPOS[t.tipo]}</span> <span class="bd mut">${ORIG[t.og]}</span></div>
     ${rule ? `<div class="callout" style="margin-bottom:16px">${esc(rule)}</div>` : ''}
-    <div class="row" style="margin-bottom:18px">${t.st !== 'cancelado' ? `<button class="btn sm" data-act="txEdit" data-id="${t.id}">Editar</button>` : ''}${(t.st === 'pendente' || t.st === 'previsto') && t.d <= HOJE ? `<button class="btn sm pri" data-act="txConf" data-id="${t.id}">Confirmar</button>` : ''}
+    <div class="row" style="margin-bottom:18px">${t.st !== 'cancelado' ? `<button class="btn sm" data-act="txEdit" data-id="${t.id}">Editar</button><button class="btn sm" data-act="ruleFromTx" data-id="${t.id}">Criar regra</button>` : ''}${(t.st === 'pendente' || t.st === 'previsto') && t.d <= HOJE ? `<button class="btn sm pri" data-act="txConf" data-id="${t.id}">Confirmar</button>` : ''}
       ${t.tipo === 'despesa' && c && !t.estornado && ACTIVE(t) && !t.parc ? `<button class="btn sm" data-act="estorno" data-id="${t.id}">Estornar compra</button>` : ''}${t.st === 'conciliado' && mesc ? `<button class="btn sm" data-act="unconc" data-id="${t.id}">Desfazer conciliação</button>` : ''}
       ${t.st !== 'cancelado' ? `<button class="btn sm danger" data-act="txCanc" data-id="${t.id}">${t.tid && OWN.includes(t.tipo) ? 'Estornar transferência' : 'Cancelar'}</button>` : ''}</div>
     <dl class="kv"><dt>Data efetiva</dt><dd>${fd(t.d)}</dd><dt>Competência</dt><dd>${fd(t.dc || t.d)}</dd><dt>Conta</dt><dd>${t.conta ? esc(accOf(t.conta).nome) : '—'}</dd><dt>Cartão</dt><dd>${c ? `${esc(c.nome)}${digs(c)}${c.mod === 'credito' && t.tipo !== 'pagamento_fatura' ? ` · fatura de ${fmesL(invKey(c, t.d))}` : ''}` : '—'}</dd>
-    <dt>Categoria</dt><dd>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? ' › ' + esc(t.sub) : ''}</dd>${t.parc ? `<dt>Parcela</dt><dd>${t.parc}</dd>` : ''}<dt>Identificador externo</dt><dd>${esc(t.ext || '—')}</dd>${t.arq ? `<dt>Arquivo de origem</dt><dd>${esc(t.arq)}${t.pos != null ? ` · registro ${t.pos}` : ''}</dd>` : ''}
+    <dt>Categoria</dt><dd>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? ' › ' + esc(t.sub) : ''}${t.catManual ? ' <span class="note">(escolhida por você)</span>' : ''}</dd>${(t.tags || []).length ? `<dt>Tags</dt><dd>${t.tags.map(g => `<span class="pill">${esc(g)}</span>`).join(' ')}</dd>` : ''}${t.regra ? `<dt>Regra</dt><dd>${esc(RULES.find(r => r.id === t.regra) ? ruleName(RULES.find(r => r.id === t.regra)) : 'regra excluída')}</dd>` : ''}${t.parc ? `<dt>Parcela</dt><dd>${t.parc}</dd>` : ''}<dt>Identificador externo</dt><dd>${esc(t.ext || '—')}</dd>${t.arq ? `<dt>Arquivo de origem</dt><dd>${esc(t.arq)}${t.pos != null ? ` · registro ${t.pos}` : ''}</dd>` : ''}
     ${t.tid ? `<dt>Vínculo</dt><dd>${t.tid}</dd>` : ''}${t.fat ? `<dt>Fatura liquidada</dt><dd>${esc(cardOf(t.fat.split(':')[0]).nome)} · ${fmesL(t.fat.split(':')[1])}</dd>` : ''}<dt>Observação</dt><dd>${esc(t.obs || '—')}</dd><dt>Registro</dt><dd>${t.id}</dd></dl>
     ${par.length ? `<h3 class="gap2">Outro lado da transferência</h3>${par.map(link).join('<br>')}` : ''}
     ${pai ? `<h3 class="gap2">Compra original</h3>${link(pai)}` : ''}${filhos.length ? `<h3 class="gap2">Estornos vinculados</h3>${filhos.map(link).join('<br>')}` : ''}
@@ -278,14 +279,14 @@ function txForm(t, pre = {}) {
   const isNew = !t, c0 = pre.cartao ? cardOf(pre.cartao) : null;
   if (isNew && !c0 && !CARDS.some(c => c.st === 'ativo') && needAcc(1, 'registrar uma transação')) return;
   const subs = [...new Set(CATS.flatMap(c => c.subs))];
-  modal({ title: isNew ? (c0 ? 'Nova compra — ' + c0.nome : 'Nova transação') : 'Editar transação', body: `<div class="fields">${F('Descrição', 'desc', { val: t?.desc, req: true, full: true })}
-    ${F('Tipo', 'tipo', { val: t?.tipo || 'despesa', opts: Object.entries(TIPOS).filter(([k]) => !isNew || ['receita', 'despesa', 'resgate', 'venda_ativo', 'compra_ativo', 'ajuste'].includes(k)) })}
+  modal({ title: pre.titulo || (isNew ? (c0 ? 'Nova compra — ' + c0.nome : 'Nova transação') : 'Editar transação'), body: `<div class="fields">${F('Descrição', 'desc', { val: t?.desc ?? pre.desc, req: true, full: true })}
+    ${F('Tipo', 'tipo', { val: t?.tipo || pre.tipo || 'despesa', opts: Object.entries(TIPOS).filter(([k]) => !isNew || ['receita', 'despesa', 'resgate', 'venda_ativo', 'compra_ativo', 'ajuste'].includes(k)) })}
     ${F('Valor', 'v', { type: 'number', val: t ? Math.abs(t.v) : pre.v || '', req: true, attrs: 'min="0"', hint: 'Informe sem sinal; o tipo define se é entrada ou saída.' })}${F('Moeda', 'm', { val: t?.m || 'BRL', opts: ['BRL', 'USD', 'EUR'] })}
     ${F('Data efetiva', 'd', { type: 'date', val: t?.d || pre.d || HOJE, req: true })}${F('Data de competência', 'dc', { type: 'date', val: t?.dc || '', hint: 'Só se for diferente da efetiva.' })}
-    ${F('Conta', 'conta', { val: t?.conta || (c0 ? (c0.mod === 'debito' ? c0.liq : '') : defConta()), opts: accOpts(false, true) })}${F('Cartão', 'cartao', { val: t?.cartao || pre.cartao || '', opts: cardOpts() })}
-    ${F('Categoria', 'cat', { val: t?.cat || 'semcat', opts: catOpts() })}<label class="f" for="f-sub">Subcategoria<input id="f-sub" name="sub" list="subl" value="${esc(t?.sub || '')}"><datalist id="subl">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
+    ${F('Conta', 'conta', { val: t ? (t.conta || '') : c0 ? (c0.mod === 'debito' ? c0.liq : '') : defConta(), opts: accOpts(false, true) })}${F('Cartão', 'cartao', { val: t?.cartao || pre.cartao || '', opts: cardOpts() })}
+    ${F('Categoria', 'cat', { val: t?.cat || pre.cat || 'semcat', opts: catOpts() })}<label class="f" for="f-sub">Subcategoria<input id="f-sub" name="sub" list="subl" value="${esc(t?.sub || '')}"><datalist id="subl">${subs.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
     ${isNew ? F('Parcelas (crédito)', 'parc', { type: 'number', val: 1, attrs: 'min="1" max="24" step="1"' }) : ''}${F('Status', 'st', { val: t?.st || 'confirmado', opts: STX.filter(s => s !== 'cancelado').map(s => [s, s]) })}
-    ${F('Observação', 'obs', { val: t?.obs, type: 'textarea', full: true })}</div>
+    ${F('Observação', 'obs', { val: t?.obs ?? pre.obs, type: 'textarea', full: true })}</div>
     ${isNew ? '<label class="ck" id="distbox" hidden><input type="checkbox" name="distinto"> Confirmo que é um lançamento distinto do existente</label>' : `<p class="note">Origem (${ORIG[t.og]}${t.ext ? ', ' + esc(t.ext) : ''}) e histórico são preservados na edição.</p>`}`,
     ok: (v, f, dl) => {
       const val = nval(v.v), card = v.cartao && cardOf(v.cartao);
@@ -299,7 +300,8 @@ function txForm(t, pre = {}) {
       const base = { desc: v.desc.trim(), tipo: v.tipo, m: v.m, d: v.d, dc: v.dc && v.dc !== v.d ? v.dc : undefined, conta: v.conta || undefined, cartao: v.cartao || undefined, cat: v.cat, sub: v.sub.trim(), st: v.st, obs: v.obs.trim() };
       if (!isNew) {
         const ch = Object.entries({ ...base, v: r2(sign * val) }).filter(([k, x]) => (t[k] ?? '') !== (x ?? '')).map(([k]) => k);
-        Object.assign(t, base, { v: r2(sign * val) }); if (ch.length) { t.hist.push({ d: HOJE, h: hora(), a: 'Editado: ' + ch.join(', '), u: 'Você' }); log('Edição', `Transação "${t.desc}" — ${ch.join(', ')}`); } toast('Transação atualizada.'); return;
+        Object.assign(t, base, { v: r2(sign * val) }); if (ch.length) { t.hist.push({ d: HOJE, h: hora(), a: 'Editado: ' + ch.join(', '), u: 'Você' }); log('Edição', `Transação "${t.desc}" — ${ch.join(', ')}`); }
+        if (ch.includes('cat') || ch.includes('sub')) { t.catManual = true; if (offerRule(t, t.cat, t.sub)) return; } toast('Transação atualizada.'); return;
       }
       const dup = T.find(x => x.st !== 'cancelado' && Math.abs(x.v - sign * val) < 0.005 && x.d === v.d && ((v.conta && x.conta === v.conta) || (v.cartao && x.cartao === v.cartao)));
       if (dup && !v.distinto) { $('#distbox', dl).hidden = false; return `Já existe "${dup.desc}" com o mesmo valor, data e conta/cartão. Marque a confirmação abaixo se for outro lançamento.`; }
@@ -309,7 +311,8 @@ function txForm(t, pre = {}) {
         const pai = 'P-' + Date.now() % 100000, pv = r2(val / n);
         for (let i = 0; i < n; i++) { const d = addM(v.d, i), pval = i === n - 1 ? r2(val - pv * (n - 1)) : pv; addT({ ...base, d, dc: v.d, v: -pval, parc: `${i + 1}/${n}`, pai, st: i === 0 ? v.st : d <= HOJE ? 'confirmado' : 'previsto', obs: `Compra de ${money(val, v.m)} em ${n} parcelas` + (base.obs ? ' · ' + base.obs : ''), hist: h() }); }
         log('Compra parcelada', `${base.desc} — ${money(val, v.m)} em ${n}x`); toast(`Compra registrada em ${n} parcelas.`);
-      } else { addT({ ...base, v: r2(sign * val), hist: h() }); log('Criação', `Transação "${base.desc}" — ${money(sign * val, v.m)}`); toast('Transação registrada.'); }
+        if (pre.onSave) pre.onSave(T.find(x => x.pai === pai));
+      } else { const nt = addT({ ...base, v: r2(sign * val), hist: h() }); log('Criação', `Transação "${base.desc}" — ${money(sign * val, v.m)}`); toast('Transação registrada.'); if (pre.onSave) pre.onSave(nt); }
     } });
 }
 
@@ -446,6 +449,8 @@ ACT.newImp = d => {
   const acaoSel = r => { const o = r.provavel ? [['ignorar', 'Ignorar (já existe)'], ['criar', 'São distintos: importar']] : r.situacao === 'revisar' || r.situacao === 'previsto' ? [['conciliar', r.situacao === 'previsto' ? 'Confirmar a parcela prevista' : 'Conciliar com o existente'], ['criar', 'São distintos: importar'], ['ignorar', 'Ignorar']] : r.situacao === 'novo' ? [['criar', 'Importar'], ['ignorar', 'Ignorar']] : null;
     return o ? `<select name="acao_${r.pos}" style="min-height:34px;font-size:13px;margin-top:4px">${o.map(([v, l]) => `<option value="${v}" ${ed(r, 'acao') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''; };
 
+  const sugTxt = a => a.ignorar ? 'ignorar' : [a.cat && catOf(a.cat).nome + (a.sub ? ' › ' + a.sub : ''), a.desc && `nome “${a.desc}”`, a.tag && 'tag ' + a.tag].filter(Boolean).join(', ');
+  const sugBox = x => !x.sugestao ? '' : ed(x, 'aceitar') ? `<span class="sub">Sugestão da regra ${esc(x.sugestao.nome)} aceita</span>` : `<div class="sugr">Regra ${esc(x.sugestao.nome)} sugere: ${esc(sugTxt(x.sugestao.acoes))} <button type="button" class="btn sm" data-sug="${x.pos}">Aceitar</button></div>`;
   const step3 = () => {
     const r = R(), s = r.resumo, L = rows(), cnt = k => L.filter(x => x.situacao === k).length, per = s.periodo || [];
     const alvo = r.alvo ? entName(r.alvo.id) : '—', parties = r.titular && (r.titular.candidatos || []).length, multi = (r.alvos || []).length > 1;
@@ -457,13 +462,13 @@ ACT.newImp = d => {
       ${r.alvos?.some(a => a.tipo === 'conta') && parties ? `<div class="row" style="align-items:flex-end;gap:10px"><label class="f" style="flex:1;max-width:380px" for="f-titular">Seu nome como aparece nas transferências<input id="f-titular" name="titular" list="tit-list" value="${esc((S.opts.titular ?? (r.titular.nomes || []).join('; ')))}" placeholder="Ex.: Maria da Silva"><datalist id="tit-list">${r.titular.candidatos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
         <span class="note" style="flex:1">${r.titular.inferido ? `Identificado pelo arquivo: ${esc(r.titular.motivo || '')}. ` : (r.titular.nomes || []).length ? '' : 'Não deu para ter certeza de quem é o titular: escolha o seu nome na lista, se aparecer. '}Transferências para o mesmo nome contam como movimentação entre contas suas, não como receita ou despesa.</span></div>` : ''}
       ${propList()}
-      <h3 class="gap2" style="margin-bottom:6px">Lançamentos</h3>
+      <div class="row sp gap2" style="margin-bottom:6px"><h3 style="margin:0">Lançamentos</h3>${L.some(x => x.sugestao && !ed(x, 'aceitar')) ? `<button type="button" class="btn sm" data-sug="all">Aceitar todas as sugestões de regra (${L.filter(x => x.sugestao && !ed(x, 'aceitar')).length})</button>` : ''}</div>
       <div class="tbl"><table class="stack"><thead><tr><th>#</th><th>Data</th><th>Descrição</th><th class="n">Valor</th><th>Tipo e categoria</th><th>Situação</th></tr></thead><tbody>
       ${L.map(x => { const edit = ed(x, 'acao') === 'criar'; return `<tr><td>${x.pos}</td><td>${x.d ? fd(x.d) : esc(x.raw_d || '')}${x.dc && x.dc !== x.d ? `<span class="sub">compra ${fd(x.dc)}</span>` : ''}</td>
         <td>${edit ? `<input name="desc_${x.pos}" value="${esc(ed(x, 'desc'))}" style="min-height:34px;font-size:14px">` : esc(x.desc)}<span class="sub" title="${esc(x.banco)}">${esc(x.banco !== x.desc ? x.banco : '')}</span></td>
         <td class="n">${x.v != null ? money(x.v, 'BRL') : esc(x.raw_v || '')}</td>
         <td>${edit ? `${tipoSel(x)}<div style="margin-top:4px">${catSel(x)}</div>` : x.tipo ? `${TIPOS[x.tipo] || x.tipo}<span class="sub">${esc(catOf(x.cat).nome)}${x.sub ? ' › ' + esc(x.sub) : ''}</span>` : '—'}</td>
-        <td>${badge(x.situacao)}${(x.tags || []).map(t => ` <span class="pill" style="margin-top:3px">${esc(t)}</span>`).join('')}<span class="sub">${esc(x.motivo || x.explic || '')}${(x.notas || []).length ? ' · ' + esc(x.notas.join(' · ')) : ''}</span>${acaoSel(x)}</td></tr>`; }).join('')}</tbody></table></div>`;
+        <td>${badge(x.situacao)}${(x.tags || []).map(t => ` <span class="pill" style="margin-top:3px">${esc(t)}</span>`).join('')}<span class="sub">${esc(x.motivo || x.explic || '')}${(x.notas || []).length ? ' · ' + esc(x.notas.join(' · ')) : ''}</span>${sugBox(x)}${acaoSel(x)}</td></tr>`; }).join('')}</tbody></table></div>`;
   };
 
   const err = m => { const p = dl.querySelector('.ferr'); p.textContent = m || ''; p.hidden = !m; };
@@ -516,6 +521,10 @@ ACT.newImp = d => {
       return;
     }
     if (S.step !== 3) return;
+    const accept = x => { const a = x.sugestao.acoes, f2 = dl.querySelector('form'), setv = (k, v) => { const el = f2.elements[`${k}_${x.pos}`]; if (el && v != null && [...(el.options || [{ value: v }])].some(o => o.value === v)) el.value = v; };
+      if (a.cat) setv('cat', a.cat); if (a.desc) setv('desc', a.desc); if (a.ignorar) setv('acao', 'ignorar');
+      S.edits[x.pos] = { ...(S.edits[x.pos] || {}), aceitar: true }; };
+    dl.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { keepEdits(); rows().filter(x => x.sugestao && !ed(x, 'aceitar') && (b.dataset.sug === 'all' || String(x.pos) === b.dataset.sug)).forEach(accept); show(); });
     dl.querySelectorAll('[data-prop]').forEach(ch => ch.onchange = () => {
       const id = ch.dataset.prop, rec = new Set(S.opts.recusadas); ch.checked ? rec.delete(id) : rec.add(id); S.opts.recusadas = [...rec]; reanalyze();
     });

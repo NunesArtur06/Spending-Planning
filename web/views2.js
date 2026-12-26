@@ -115,7 +115,6 @@ ACT.pagJan = d => { UI.pagar.jan = +d.v; render(); };
 ACT.pagF = (d, el) => { UI.pagar[el.name] = el.value; render(); };
 ACT.pagCal = d => { UI.pagar.cal = nextK(UI.pagar.cal, +d.n); render(); };
 ACT.oblInfo = d => { const o = obligations().find(x => x.id === d.id); if (o?.pagos[0]?.tx) txDrawer(o.pagos[0].tx); };
-ACT.pagExp = () => { const O = obligations(); copyText(toCSV([['obrigação', 'tipo', 'categoria', 'vencimento', 'valor', 'pago', 'restante', 'moeda', 'conta', 'status'], ...O.map(o => [o.nome, o.kind, catOf(o.cat).nome, o.venc, o.valor, o.pago, o.rest, o.m, accOf(o.conta)?.nome || '', o.st])]), `${O.length} obrigações copiadas em CSV.`); };
 ACT.oblPay = d => {
   const o = obligations().find(x => x.id === d.id); if (!o) return;
   if (o.kind === 'fatura') { ACT.cardPay({ id: o.card, k: o.fk }); return; }
@@ -232,7 +231,7 @@ function relClassic() {
     body = `<div class="g2"><section class="panel"><h2>Valor de mercado</h2>${chart('rel1', CH.get('rel1'), 240)}</section><section class="panel"><h2>Distribuição por classe</h2>${Object.entries(cls).sort((a, b) => b[1] - a[1]).map(([c, v], i) => `<div style="margin-bottom:10px"><div class="row sp" style="font-size:14px"><span>${sw(i)}${esc(c)}</span><b class="n">${pct(v / tot, 0)}</b></div><div class="bar"><i style="width:${v / tot * 100}%;background:var(--p${i})"></i></div></div>`).join('')}</section></div>${relTable(rows)}`;
   }
   REL_DATA = { rows, params, gen, titulo: REL_TABS.find(t => t[0] === u.tab)[1] };
-  return `<div class="ph"><div><h1>Relatórios</h1><p>Análises a partir dos registros dos módulos. Relatórios não criam nem alteram lançamentos.</p></div><div class="row"><button class="btn" data-act="relCopy">${ic('copy', 18)} Copiar CSV</button><button class="btn" data-act="relShare">Compartilhar resumo</button></div></div>
+  return `<div class="ph"><div><h1>Relatórios</h1><p>Análises a partir dos registros dos módulos. Relatórios não criam nem alteram lançamentos.</p></div><div class="row">${relBtns()}</div></div>
   ${tabs('relTab', u.tab, [['geral', 'Visão geral'], ...REL_TABS])}
   ${['rxd', 'pat', 'poup', 'tend'].includes(u.tab) ? `<div class="filters"><label>De${mSel('ini')}</label><label>Até${mSel('fim')}</label></div>` : ''}
   <p class="note" style="margin:0 0 14px">Gerado em ${gen} · Parâmetros: ${esc(params)} · Valores em ${SETTINGS.base}</p>${body}`;
@@ -326,6 +325,7 @@ function vCfg() {
     ${F('Formato de data', 'fmtData', { val: S.fmtData, opts: [['br', 'dd/mm/aaaa'], ['iso', 'aaaa-mm-dd']] })}
     ${F('Formato de número', 'loc', { val: S.loc, opts: [['pt-BR', '1.234,56'], ['en-US', '1,234.56']] })}${F('Tema', 'tema', { val: S.tema, opts: [['sistema', 'Seguir o sistema'], ['claro', 'Claro'], ['escuro', 'Escuro']] })}</div>
     <div class="row gap"><button class="btn pri" data-act="cfgSave">Salvar preferências</button></div></form>`;
+  else if (u.tab === 'regras') body = vRegras();
   else if (u.tab === 'cats') {
     const uso = id => T.filter(t => t.cat === id).length;
     body = `<div class="row sp" style="margin-bottom:12px"><p class="note" style="margin:0">Categorias com histórico não podem ser excluídas: arquive ou reclassifique os lançamentos.</p><button class="btn pri" data-act="catEdit">${ic('plus', 18)} Nova categoria</button></div>
@@ -342,7 +342,7 @@ function vCfg() {
       <p class="note">Os dados de exemplo são fictícios e substituem tudo o que está registrado. Baixe um backup antes se quiser guardar seus dados.</p></section></div>
     <section class="gap2"><div class="row sp"><h2 style="margin:0">Registro de atividades</h2><input type="search" id="audq" data-inp="audQ" value="${esc(u.aq || '')}" placeholder="Filtrar por ação ou registro" style="max-width:300px"></div>
     <div class="tbl gap"><table class="stack"><thead><tr><th>Data</th><th>Ação</th><th>Registro afetado</th><th>Responsável</th></tr></thead><tbody>${AUDIT.filter(a => !u.aq || norm(a.a + ' ' + a.r).includes(norm(u.aq))).map(a => `<tr><td>${fd(a.d)} ${a.h}</td><td>${esc(a.a)}</td><td>${esc(a.r)}</td><td>${esc(a.u)}</td></tr>`).join('')}</tbody></table></div></section>`;
-  return `<div class="ph"><div><h1>Configurações</h1><p>Perfil, preferências, categorias, notificações e segurança.</p></div></div>${tabs('cfgTab2', u.tab, [['perfil', 'Perfil e preferências'], ['cats', 'Categorias'], ['notif', 'Notificações'], ['seg', 'Segurança e privacidade']])}${body}`;
+  return `<div class="ph"><div><h1>Configurações</h1><p>Perfil, preferências, categorias, regras de categoria, notificações e segurança.</p></div></div>${tabs('cfgTab2', u.tab, [['perfil', 'Perfil e preferências'], ['cats', 'Categorias'], ['regras', 'Regras de categoria', RULES.length], ['notif', 'Notificações'], ['seg', 'Segurança e privacidade']])}${body}`;
 }
 const initials = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('');
 ACT.cfgTab = d => { UI.cfg.tab = d.v; go('configuracoes'); };
@@ -454,6 +454,7 @@ function searchAll(q) {
   const bk = HOJE.slice(0, 7); Object.keys(BUDGETS[bk]?.cats || {}).filter(c => has(catOf(c).nome)).forEach(c => R.push({ g: 'Orçamentos', l: `${catOf(c).nome} — ${fmesL(bk)}`, s: `planejado ${mb(BUDGETS[bk].cats[c])}`, f: () => go('orcamentos') }));
   [...ASSETS.map(a => ({ g: 'Investimentos', l: `${a.tk} · ${a.nome}`, t: a.tk + a.nome, s: money(a.qtd * a.cot, a.m) })), ...WATCH.map(w => ({ g: 'Investimentos', l: `${w.tk} · ${w.nome}`, t: w.tk + w.nome, s: 'lista de observação' }))].filter(x => has(x.t)).forEach(x => R.push({ ...x, f: () => go('investimentos') }));
   [...SERIES, ...BILLS].filter(b => has(b.nome)).forEach(b => R.push({ g: 'Contas a pagar', l: b.nome, s: money(b.valor, b.m), f: () => go('pagar') }));
+  NOTES.filter(n => has(`${n.titulo} ${n.texto || ''} ${n.pessoa || ''}`)).forEach(n => R.push({ g: 'Notas', l: n.titulo, s: noteMeta(n) || (n.resolvida ? 'resolvida' : 'aberta'), f: () => { go('notas'); noteDrawer(n.id); } }));
   DOCS.filter(d => !d.del && has(d.nome + ' ' + d.assoc)).forEach(d => R.push({ g: 'Documentos', l: d.nome, s: d.st, f: () => { go('documentos'); ACT.docOpen({ id: d.id }); } }));
   T.filter(t => has(t.desc + ' ' + (t.ext || ''))).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 8).forEach(t => R.push({ g: 'Transações', l: t.desc, s: `${fd(t.d)} · ${money(t.v, t.m)}`, f: () => txDrawer(t.id) }));
   const tm = T.filter(t => has(t.desc)).length; if (tm > 8) R.push({ g: 'Transações', l: `Ver todas as ${tm} transações com "${q}"`, s: '', f: () => goTx({ q }) });

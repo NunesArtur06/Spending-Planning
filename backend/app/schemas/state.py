@@ -196,6 +196,77 @@ class Audit(Rec):
     u: Text = ""
 
 
+class Rule(Rec):
+    """Regra de categoria criada pelo usuário. Vale a primeira regra ativa que bater, pela ordem."""
+
+    nome: Text = ""
+    ativo: bool = True
+    ordem: float = 0
+    op: Literal["contem", "comeca", "igual"] = "contem"
+    texto: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    valor_modo: Literal["", "exato", "faixa"] = ""
+    valor: float | None = Field(default=None, ge=0)
+    valor_min: float | None = Field(default=None, ge=0)
+    valor_max: float | None = Field(default=None, ge=0)
+    conta: str = ""
+    cartao: str = ""
+    sentido: Literal["ambos", "entrada", "saida"] = "ambos"
+    cat: str = ""
+    sub: Text = ""
+    nome_padrao: Text = ""
+    tag: Annotated[str, StringConstraints(max_length=60)] = ""
+    ignorar: bool = False
+    sugerir: bool = False
+    usos: int = Field(default=0, ge=0)
+    ultima: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not self.texto.strip():
+            raise ValueError("informe o texto da descrição")
+        if self.valor_modo == "exato" and not self.valor:
+            raise ValueError("informe o valor exato")
+        if self.valor_modo == "faixa":
+            if self.valor_min is None or self.valor_max is None:
+                raise ValueError("informe o valor mínimo e o máximo")
+            if self.valor_min > self.valor_max:
+                raise ValueError("o valor mínimo é maior que o máximo")
+        if self.conta and self.cartao:
+            raise ValueError("escolha uma conta ou um cartão, não os dois")
+        if not (self.cat or self.nome_padrao.strip() or self.tag.strip() or self.ignorar):
+            raise ValueError("a regra precisa de pelo menos uma ação")
+        return self
+
+
+class NoteItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    t: Annotated[str, StringConstraints(max_length=300)]
+    ok: bool = False
+
+
+class Note(Rec):
+    """Nota livre: valores a cobrar ou a pagar, lembretes e checklists."""
+
+    titulo: Name
+    texto: Annotated[str, StringConstraints(max_length=10_000)] = ""
+    d: DateStr
+    fixada: bool = False
+    itens: list[NoteItem] = Field(default=[], max_length=200)
+    pessoa: Text = ""
+    valor: float | None = Field(default=None, ge=0)
+    sentido: Literal["", "cobrar", "pagar"] = ""
+    prazo: DateStr | Literal[""] | None = ""
+    resolvida: bool = False
+    anexos: list[dict[str, Any]] = Field(default=[], max_length=20)
+    vinculo: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.sentido and not self.valor:
+            raise ValueError("informe o valor a cobrar ou a pagar")
+        return self
+
+
 class Budget(BaseModel):
     model_config = ConfigDict(extra="allow")
     cats: dict[str, float] = {}
@@ -259,6 +330,8 @@ LIST_KINDS: dict[str, type[BaseModel]] = {
     "bills": Bill,
     "docs": Doc,
     "audit": Audit,
+    "rules": Rule,
+    "notes": Note,
 }
 MAP_KINDS: dict[str, type[BaseModel]] = {
     "budgets": Budget,
