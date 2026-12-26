@@ -8,10 +8,10 @@ function toastAct(msg, label, fn) {
 }
 /* Executa uma ação demorada de um modal: trava o botão, mostra o erro no próprio modal e fecha ao terminar */
 async function busyRun(dl, fn, label = 'Aguarde…') {
-  const b = dl.querySelector('footer .pri'), p = dl.querySelector('.ferr'), t0 = b.textContent;
-  b.disabled = true; b.textContent = label; p.hidden = true;
-  try { await flush(); const msg = await fn(); dl.close(); if (msg) toast(msg); }
-  catch (e) { p.textContent = e.message; p.hidden = false; b.disabled = false; b.textContent = t0; }
+  const b = dl.querySelector('footer .pri'), bs = dl.querySelectorAll('footer .btn:not([data-close])'), p = dl.querySelector('.ferr'), t0 = b.textContent;
+  bs.forEach(x => { x.disabled = true; }); b.textContent = label; p.hidden = true;
+  try { await settle(); const msg = await fn(); dl.close(); if (msg) toast(msg); }
+  catch (e) { p.textContent = e.message; p.hidden = false; bs.forEach(x => { x.disabled = false; }); b.textContent = t0; }
 }
 
 /* ---------- 01 · Exportar para planilha ---------- */
@@ -27,29 +27,33 @@ const fmtPick = copy => `<div class="fmtp" role="radiogroup" aria-label="Formato
   <label class="ck"><input type="radio" name="fmt" value="csv"><span><b>CSV</b><br><span class="note">Separado por ponto e vírgula, com vírgula nos decimais. Abre no Excel e no Google Planilhas.</span></span></label>
   ${copy ? `<label class="ck"><input type="radio" name="fmt" value="copy"><span><b>Copiar como CSV</b><br><span class="note">Para colar numa planilha que já está aberta.</span></span></label>` : ''}</div>`;
 
-function txFilterText(u) {
-  const p = [];
-  if (u.q) p.push(`busca “${u.q}”`);
-  if (u.de || u.ate) p.push(u.de && u.ate ? `de ${fd(u.de)} a ${fd(u.ate)}` : u.de ? `a partir de ${fd(u.de)}` : `até ${fd(u.ate)}`);
-  if (u.conta) p.push('conta ' + (accOf(u.conta)?.nome || ''));
-  if (u.cartao) p.push('cartão ' + (cardOf(u.cartao)?.nome || ''));
-  if (u.cat) p.push('categoria ' + catOf(u.cat).nome);
-  if (u.tipo) p.push('tipo ' + TIPOS[u.tipo]);
-  if (u.mov) p.push(u.mov === 'ent' ? 'entradas nas contas' : 'saídas das contas');
-  if (u.st) p.push('status ' + u.st);
-  if (u.og) p.push('origem ' + ORIG[u.og]);
-  return p.length ? p.join(' · ') : 'sem filtros: todos os lançamentos';
-}
 ACT.txExport = () => {
-  const u = UI.tx, L = txFiltered();
-  if (!L.length) {
-    modal({ title: 'Nada para exportar', cancel: 'Fechar', body: `<p style="margin-top:0">Nenhum lançamento com os filtros atuais (${esc(txFilterText(u))}).</p><p class="note">Ajuste a busca ou limpe os filtros para exportar.</p>` });
-    return;
-  }
-  const filtros = Object.fromEntries(Object.keys(TXF0).map(k => [k, u[k]]));
-  modal({ title: 'Exportar transações', okLabel: 'Baixar', body: `<p style="margin-top:0"><b>${L.length} lançamentos</b> · ${esc(txFilterText(u))}</p>
-    <p class="note">O arquivo traz exatamente o que a lista mostra, na mesma ordem. Colunas: data, descrição, valor, moeda, tipo, categoria, subcategoria, conta ou cartão, status, parcela e observações.</p>${fmtPick(false)}`,
-    ok: (v, f, dl) => { busyRun(dl, async () => { const r = await downloadPost('/export/transacoes', { formato: v.fmt, filtros, ordem: { sort: u.sort, dir: u.dir } }); return `Arquivo ${r.name} baixado com ${r.n} lançamentos.`; }, 'Gerando…'); return true; } });
+  const u = UI.tx;
+  if (!T.length) { modal({ title: 'Nada para exportar', cancel: 'Fechar', body: '<p style="margin-top:0">Ainda não há lançamentos registrados.</p>' }); return; }
+  const outros = txChips({ ...u, de: '', ate: '' }).map(x => x[1]).join(' · ');
+  const range = v => v.per === 'custom' ? [v.de, v.ate] : perRange(v.per);
+  const erro = v => { const [de, ate] = range(v); return v.per === 'custom' && !de && !ate ? 'Informe a data inicial ou a final.' : de && ate && de > ate ? 'A data inicial é maior que a final.' : ''; };
+  modal({ title: 'Exportar transações', okLabel: 'Baixar', body: `<div class="fields">${F('Período', 'per', { val: perKey(u.de, u.ate), opts: TXPER })}${F('De', 'de', { type: 'date', val: u.de })}${F('Até', 'ate', { type: 'date', val: u.ate })}</div>
+    <p style="margin:12px 0 4px" role="status"><b id="expn"></b> <span id="expp"></span></p>
+    <p class="note" style="margin-top:0">${outros ? `Valem também os outros filtros da tela: ${esc(outros)}. ` : ''}O período escolhido aqui não muda a lista. A ordem é a da tela.</p>${fmtPick(false)}
+    <p class="note">Colunas: data, descrição, valor, moeda, tipo, categoria, subcategoria, conta ou cartão, status, parcela e observações.</p>`,
+    onOpen: (dl, f) => {
+      const lab = n => f.elements[n].closest('label');
+      const upd = () => {
+        const v = Object.fromEntries(new FormData(f)), e = erro(v), [de, ate] = range(v), n = e ? 0 : txFiltered({ de, ate }).length;
+        lab('de').hidden = lab('ate').hidden = v.per !== 'custom';
+        $('#expn', dl).textContent = e || (n ? `${n} ${n === 1 ? 'lançamento' : 'lançamentos'}` : 'Nenhum lançamento nesse período');
+        $('#expp', dl).textContent = e || !(de || ate) ? '' : '· ' + (de && ate ? `${fd(de)} a ${fd(ate)}` : de ? `a partir de ${fd(de)}` : `até ${fd(ate)}`);
+        dl.querySelector('.ferr').hidden = true;
+      };
+      f.addEventListener('input', upd); upd();
+    },
+    ok: (v, f, dl) => {
+      const e = erro(v); if (e) return e;
+      const [de, ate] = range(v); if (!txFiltered({ de, ate }).length) return 'Nenhum lançamento nesse período com os filtros da tela. Escolha outro período ou limpe os filtros.';
+      const filtros = { ...Object.fromEntries(Object.keys(TXF0).map(k => [k, u[k]])), de, ate };
+      busyRun(dl, async () => { const r = await downloadPost('/export/transacoes', { formato: v.fmt, filtros, ordem: { sort: u.sort, dir: u.dir } }); return `Arquivo ${r.name} baixado com ${r.n} ${r.n === 1 ? 'lançamento' : 'lançamentos'}.`; }, 'Gerando…'); return true;
+    } });
 };
 
 /* Tabela já montada pela tela (primeira linha = cabeçalho) → planilha */
@@ -123,18 +127,19 @@ function ruleActs(r) {
   if (r.cat) p.push('categoria ' + catOf(r.cat).nome + (r.sub ? ' › ' + r.sub : ''));
   if ((r.nome_padrao || '').trim()) p.push(`renomear para “${r.nome_padrao.trim()}”`);
   if ((r.tag || '').trim()) p.push('tag ' + r.tag.trim());
+  if (r.graf === false) p.push('fora dos gráficos');
   return p.join(' · ');
 }
 function vRegras() {
-  const L = rulesSorted();
+  const L = rulesSorted(), fora = {}; for (const r of foraGraf().values()) fora[r.id] = (fora[r.id] || 0) + 1;
   return `<div class="row sp" style="margin-bottom:12px;align-items:flex-start"><div class="callout" style="flex:1 1 420px;max-width:760px">As regras valem <b>na ordem da lista</b>: a primeira regra ativa que bater decide. Elas agem na importação (na prévia você ainda pode mudar cada linha). Para os lançamentos que já existem, use <b>Aplicar aos existentes</b>, que mostra antes o que vai mudar e pode ser desfeito.</div>
     <button class="btn pri" data-act="ruleNew">${ic('plus', 18)} Nova regra</button></div>
   ${L.length ? `<div class="rules" role="list">${L.map((r, i) => `<div class="rule ${r.ativo === false ? 'off' : ''}" role="listitem" draggable="true" data-rule="${esc(r.id)}">
     <span class="grip" title="Arraste para mudar a ordem" aria-hidden="true">${ic('grip', 18)}</span><span class="rn">${i + 1}</span>
     <div class="rb"><span><b>${esc(ruleName(r))}</b> ${r.sugerir ? '<span class="pill">só sugere</span>' : ''}${r.ativo === false ? ' <span class="pill">desativada</span>' : ''}</span>
       <span class="s">Se ${esc(ruleCond(r))}</span><span class="s">→ ${esc(ruleActs(r))}</span>
-      <span class="s">Usada ${r.usos || 0} ${r.usos === 1 ? 'vez' : 'vezes'}${r.ultimo_uso ? ' · última na importação de ' + fd(r.ultimo_uso) : ''}${r.ultima ? ` · aplicada a ${r.ultima.n} lançamentos em ${fd(r.ultima.d)}` : ''}</span></div>
-    <div class="row ra"><label class="ck" style="min-height:32px"><input type="checkbox" data-chg="ruleOn" data-id="${esc(r.id)}" ${r.ativo === false ? '' : 'checked'}> Ativa</label>
+      <span class="s">Usada ${r.usos || 0} ${r.usos === 1 ? 'vez' : 'vezes'}${r.ultimo_uso ? ' · última na importação de ' + fd(r.ultimo_uso) : ''}${r.ultima ? ` · aplicada a ${r.ultima.n} lançamentos em ${fd(r.ultima.d)}` : ''}${r.graf === false && !r.ignorar ? ` · ${fora[r.id] || 0} ${fora[r.id] === 1 ? 'lançamento' : 'lançamentos'} fora dos gráficos` : ''}</span></div>
+    <div class="row ra"><label class="ck" style="min-height:32px"><input type="checkbox" data-chg="ruleOn" data-id="${esc(r.id)}" ${r.ativo === false ? '' : 'checked'}> Ativa</label>${r.ignorar ? '' : `<label class="ck" style="min-height:32px"><input type="checkbox" data-chg="ruleGraf" data-id="${esc(r.id)}" ${r.graf === false ? '' : 'checked'}> Nos gráficos</label>`}
       <button class="btn sm" data-act="ruleMove" data-id="${esc(r.id)}" data-d="-1" aria-label="Subir a regra ${esc(ruleName(r))}" ${i ? '' : 'disabled'}>↑</button><button class="btn sm" data-act="ruleMove" data-id="${esc(r.id)}" data-d="1" aria-label="Descer a regra ${esc(ruleName(r))}" ${i < L.length - 1 ? '' : 'disabled'}>↓</button>
       <button class="btn sm" data-act="ruleEdit" data-id="${esc(r.id)}">Editar</button><button class="btn sm" data-act="ruleApply" data-id="${esc(r.id)}">Aplicar aos existentes</button>
       ${r.ultima ? `<button class="btn sm" data-act="ruleUndo" data-id="${esc(r.id)}">Desfazer</button>` : ''}<button class="btn sm danger" data-act="ruleDel" data-id="${esc(r.id)}">Excluir</button></div></div>`).join('')}</div>`
@@ -161,20 +166,27 @@ function ruleFrom(v) {
     valor_min: v.valor_modo === 'faixa' ? num2(v.valor_min) : null, valor_max: v.valor_modo === 'faixa' ? num2(v.valor_max) : null,
     conta: ot === 'a' ? oid : '', cartao: ot === 'k' ? oid : '', sentido: v.sentido, ignorar: !!v.ignorar,
     cat: v.ignorar ? '' : v.cat, sub: v.ignorar || !v.cat ? '' : v.sub.trim(), nome_padrao: v.ignorar ? '' : v.nome_padrao.trim(), tag: v.ignorar ? '' : v.tag.trim(),
-    sugerir: !!v.sugerir, ativo: !!v.ativo };
+    sugerir: !!v.sugerir, ativo: !!v.ativo, graf: !!v.ignorar || !!v.graf };
 }
 function ruleErr(o) {
   if (norm(o.texto).length < 2) return 'Informe o texto da descrição (pelo menos 2 letras ou números).';
   if (o.valor_modo === 'exato' && !(o.valor > 0)) return 'Informe o valor exato.';
   if (o.valor_modo === 'faixa' && (o.valor_min == null || o.valor_max == null)) return 'Informe o valor mínimo e o máximo.';
   if (o.valor_modo === 'faixa' && o.valor_min > o.valor_max) return 'O valor mínimo é maior que o máximo.';
-  if (!o.ignorar && !o.cat && !o.nome_padrao && !o.tag) return 'Escolha pelo menos uma ação: categoria, nome padrão, tag ou ignorar.';
+  if (!o.ignorar && !o.cat && !o.nome_padrao && !o.tag && o.graf) return 'Escolha pelo menos uma ação: categoria, nome padrão, tag, ignorar ou tirar dos gráficos.';
   return '';
 }
 function ruleForm(r, pre = {}) {
   const x = { op: 'contem', sentido: 'ambos', valor_modo: '', ativo: true, ...pre, ...(r || {}) };
   const origem = x.conta ? 'a:' + x.conta : x.cartao ? 'k:' + x.cartao : '';
   const subs = [...new Set(CATS.flatMap(c => c.subs || []))];
+  let feita = r ? r.id : null; // depois de criada, tentar de novo não cria outra
+  const salvar = o => {
+    const at = feita && RULES.find(x => x.id === feita);
+    if (at) { Object.assign(at, o); log('Regra editada', `${ruleName(at)} → ${ruleActs(at)}`); return at.id; }
+    const nr = { id: uid('rg'), ...o, ordem: Math.max(0, ...RULES.map(x => x.ordem || 0)) + 1, usos: 0 };
+    RULES.push(nr); log('Regra criada', `${ruleName(nr)} → ${ruleActs(nr)}`); return feita = nr.id;
+  };
   modal({ title: r ? 'Editar regra' : 'Nova regra', wide: true, okLabel: r ? 'Salvar regra' : 'Criar regra', body: `<h3 style="margin:0 0 8px">Quando</h3><div class="fields">
     ${F('A descrição', 'op', { val: x.op, opts: RULE_OPS })}${F('Texto', 'texto', { val: x.texto || '', req: true, hint: 'Maiúsculas, acentos e pontuação não importam. Vale o nome do lançamento e o texto original do banco.' })}
     ${F('Valor', 'valor_modo', { val: x.valor_modo || '', opts: [['', 'Qualquer valor'], ['exato', 'Valor exato'], ['faixa', 'Entre dois valores']] })}${F('Valor exato', 'valor', { type: 'number', val: x.valor ?? '', attrs: 'min="0"' })}${F('De', 'valor_min', { type: 'number', val: x.valor_min ?? '', attrs: 'min="0"' })}${F('Até', 'valor_max', { type: 'number', val: x.valor_max ?? '', attrs: 'min="0"' })}
@@ -188,32 +200,65 @@ function ruleForm(r, pre = {}) {
     <h3 style="margin:16px 0 8px">Opções</h3><div class="fields">${F('Nome da regra (opcional)', 'nome', { val: x.nome || '' })}</div>
     <label class="ck"><input type="checkbox" name="sugerir" ${x.sugerir ? 'checked' : ''}> Só sugerir na prévia da importação (você aceita linha a linha)</label>
     <label class="ck"><input type="checkbox" name="ativo" ${x.ativo !== false ? 'checked' : ''}> Regra ativa</label>
-    <div class="row gap" style="align-items:center"><button type="button" class="btn sm" id="rtest">Testar com os lançamentos que já existem</button><span class="note" id="rtres" role="status"></span></div><div id="rtlist" class="rtl"></div>`,
+    <label class="ck"><input type="checkbox" name="graf" ${x.graf !== false ? 'checked' : ''}><span>Mostrar nos gráficos<br><span class="note">Desligado, os lançamentos que batem com a regra saem dos gráficos e totais de receita e despesa por categoria do Dashboard e dos Relatórios. Saldos, faturas e orçamentos não mudam.</span></span></label>
+    <h3 style="margin:16px 0 4px">Lançamentos que já existem</h3>
+    <div class="row" style="align-items:center"><button type="button" class="btn sm" id="rtest">Testar</button><span class="note" id="rtres" role="status">Preencha a regra para ver o que ela mudaria.</span></div><div id="rtlist"></div>`,
     onOpen: (dl, f) => {
-      const lab = n => f.elements[n].closest('label');
-      const upd = () => { const m = f.elements.valor_modo.value; lab('valor').hidden = m !== 'exato'; lab('valor_min').hidden = lab('valor_max').hidden = m !== 'faixa'; $('#racts', dl).hidden = f.elements.ignorar.checked; };
-      f.addEventListener('change', upd); upd();
-      $('#rtest', dl).onclick = () => ruleTestInto(dl, ruleFrom(Object.fromEntries(new FormData(f))));
-      if (pre.autoTest) ruleTestInto(dl, ruleFrom(Object.fromEntries(new FormData(f))));
+      const lab = n => f.elements[n].closest('label'), out = $('#rtres', dl), list = $('#rtlist', dl);
+      const upd = () => { const m = f.elements.valor_modo.value; lab('valor').hidden = m !== 'exato'; lab('valor_min').hidden = lab('valor_max').hidden = m !== 'faixa'; $('#racts', dl).hidden = lab('graf').hidden = f.elements.ignorar.checked; };
+      const read = () => ruleFrom(Object.fromEntries(new FormData(f)));
+      const chave = o => JSON.stringify({ ...o, nome: '', ativo: 1, sugerir: 0 });
+      const erro = m => { const p = dl.querySelector('.ferr'); p.textContent = m; p.hidden = !m; };
+      let feito = null, seq = 0, timer; // feito: a condição e as ações que a lista abaixo mostra
+      const bt = document.createElement('button'), txt = r ? 'Salvar e aplicar' : 'Criar e aplicar';
+      bt.type = 'button'; bt.className = 'btn'; bt.id = 'rapply'; dl.querySelector('footer .pri').before(bt);
+      const conta = () => { const n = feito ? ruleIds(list).length : 0; bt.textContent = txt + (n ? ` a ${n}` : ''); };
+      const testar = async () => {
+        clearTimeout(timer); const my = ++seq, o = read(), e = ruleErr(o); feito = null;
+        if (e) { out.textContent = e; list.innerHTML = ''; conta(); return; }
+        out.textContent = 'Testando…';
+        try {
+          await settle(); const p = await ruleTest(o); if (my !== seq) return;
+          const M = p.itens.filter(x => x.muda), J = p.itens.filter(x => !x.muda);
+          out.textContent = !p.pegaria ? 'Nenhum lançamento registrado bate com esta regra. Confira o texto.' : `Pega ${p.pegaria} ${p.pegaria === 1 ? 'lançamento' : 'lançamentos'}; ${M.length ? `${M.length} ${M.length === 1 ? 'mudaria' : 'mudariam'}. Desmarque o que não quer mudar.` : 'todos já estão como a regra deixaria.'}`;
+          list.innerHTML = (M.length ? rulePick(M) : '') + (J.length ? `<details class="gap"><summary class="note" style="cursor:pointer">${J.length} já ${J.length === 1 ? 'está' : 'estão'} assim</summary><div class="list rtl">${J.slice(0, 50).map(ruleItemLine).join('')}</div></details>` : '');
+          feito = { chave: chave(o), M }; conta();
+        } catch (err) { if (my === seq) { out.textContent = err.message; list.innerHTML = ''; conta(); } }
+      };
+      f.addEventListener('change', upd); upd(); conta();
+      f.addEventListener('input', e => { if (e.target.closest('#rtlist')) return; erro(''); clearTimeout(timer); timer = setTimeout(() => { if (dl.isConnected && !(feito && feito.chave === chave(read()))) testar(); }, 500); });
+      list.addEventListener('change', e => { rulePickAll(list, e.target); conta(); });
+      $('#rtest', dl).onclick = testar;
+      bt.onclick = async () => {
+        const o = read(), e = ruleErr(o); if (e) { erro(e); return; }
+        if (!feito || feito.chave !== chave(o)) { await testar(); if (feito && feito.M.length) erro(`Confira acima o que vai mudar e clique de novo em “${txt}”.`); if (feito && feito.M.length) list.scrollIntoView({ block: 'nearest' }); if (!feito || feito.M.length) return; }
+        const ids = ruleIds(list);
+        if (!feito.M.length) { erro(`Nenhum lançamento que já existe precisa mudar. Use “${r ? 'Salvar regra' : 'Criar regra'}”${o.graf ? '' : ': os gráficos já deixam de contar os que batem com ela'}.`); return; }
+        if (!ids.length) { erro('Marque pelo menos um lançamento, ou use só “' + (r ? 'Salvar regra' : 'Criar regra') + '”.'); return; }
+        const id = salvar(o); busyRun(dl, () => ruleApplyIds(id, ids), 'Aplicando…');
+      };
+      if (r || pre.autoTest) testar();
     },
     ok: v => {
       const o = ruleFrom(v), e = ruleErr(o); if (e) return e;
-      if (r) { Object.assign(r, o); log('Regra editada', `${ruleName(r)} → ${ruleActs(r)}`); toast('Regra salva.'); return; }
-      const nr = { id: uid('rg'), ...o, ordem: Math.max(0, ...RULES.map(x => x.ordem || 0)) + 1, usos: 0 };
-      RULES.push(nr); log('Regra criada', `${ruleName(nr)} → ${ruleActs(nr)}`);
-      toastAct('Regra criada. Ela vale nas próximas importações.', 'Aplicar aos existentes', () => ACT.ruleApply({ id: nr.id }));
+      const id = salvar(o);
+      if (r) { toast('Regra salva.'); return; }
+      toastAct('Regra criada. Ela vale nas próximas importações.', 'Aplicar aos existentes', () => ACT.ruleApply({ id }));
     } });
 }
-async function ruleTestInto(dl, o) {
-  const out = $('#rtres', dl), list = $('#rtlist', dl), e = ruleErr(o);
-  if (e) { out.textContent = e; list.innerHTML = ''; return; }
-  out.textContent = 'Testando…';
-  try {
-    await flush();
-    const p = await apiJSON('/rules/test', { method: 'POST', body: JSON.stringify({ regra: o, incluir_manuais: true }) });
-    out.textContent = p.pegaria ? `Pegaria ${p.pegaria} lançamentos já registrados; ${p.mudam} mudariam${p.manuais ? ` (${p.manuais} com categoria escolhida à mão)` : ''}.` : 'Nenhum lançamento registrado bate com esta regra. Confira o texto.';
-    list.innerHTML = p.itens.length ? `<div class="list">${p.itens.slice(0, 12).map(ruleItemLine).join('')}</div>${p.itens.length > 12 ? `<p class="note">e mais ${p.itens.length - 12}.</p>` : ''}` : '';
-  } catch (err) { out.textContent = err.message; list.innerHTML = ''; }
+const ruleTest = regra => apiJSON('/rules/test', { method: 'POST', body: JSON.stringify({ regra, incluir_manuais: true }) });
+/* Lista de lançamentos que a regra muda, para marcar e desmarcar; categoria escolhida à mão começa desmarcada */
+function rulePick(M) {
+  const nm = M.filter(x => x.manual).length;
+  return `${nm ? `<label class="ck"><input type="checkbox" data-incl> Incluir também ${nm === 1 ? 'o lançamento' : `os ${nm} lançamentos`} em que você escolheu a categoria à mão</label>` : ''}
+    <div class="list rtl">${M.map(x => `<label class="li ck" style="display:grid;grid-template-columns:auto minmax(0,1fr) auto"><input type="checkbox" name="rid" value="${esc(x.id)}" ${x.manual ? 'data-man="1"' : 'checked'}><span><span class="t">${esc(x.desc)}</span><br><span class="s">${fd(x.d)} · ${esc(ruleChange(x))}${x.manual ? ' · categoria escolhida à mão' : ''}</span></span><span class="n">${money(x.v, x.m)}</span></label>`).join('')}</div>`;
+}
+const rulePickAll = (root, el) => { if (el.dataset.incl != null) root.querySelectorAll('input[data-man]').forEach(i => { i.checked = el.checked; }); };
+const ruleIds = root => [...root.querySelectorAll('input[name=rid]:checked')].map(i => i.value);
+async function ruleApplyIds(id, ids) {
+  const res = await apiJSON(`/rules/${encodeURIComponent(id)}/apply`, { method: 'POST', body: JSON.stringify({ incluir_manuais: true, ids }) });
+  await reload();
+  toastAct(`${res.alterados} ${res.alterados === 1 ? 'lançamento alterado' : 'lançamentos alterados'} pela regra.`, 'Desfazer', () => ACT.ruleUndo({ id }, null, null, true));
 }
 function ruleChange(x) {
   const a = x.antes, d = x.depois, p = [];
@@ -228,6 +273,7 @@ const ruleItemLine = x => `<div class="li"><span><span class="t">${esc(x.desc)}<
 ACT.ruleNew = () => ruleForm(null);
 ACT.ruleEdit = d => ruleForm(RULES.find(r => r.id === d.id));
 ACT.ruleOn = (d, el) => { const r = RULES.find(x => x.id === d.id); r.ativo = el.checked; log(el.checked ? 'Regra ativada' : 'Regra desativada', ruleName(r)); commit(); };
+ACT.ruleGraf = (d, el) => { const r = RULES.find(x => x.id === d.id); r.graf = el.checked; log(el.checked ? 'Regra volta aos gráficos' : 'Regra fora dos gráficos', ruleName(r)); commit(); };
 function ruleRenumber(L) { L.forEach((r, i) => { r.ordem = i + 1; }); }
 ACT.ruleMove = d => { const L = rulesSorted(), i = L.findIndex(r => r.id === d.id), j = i + +d.d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; ruleRenumber(L); log('Ordem das regras', `${ruleName(L[j])} agora é a ${j + 1}ª`); commit(); };
 function ruleReorder(from, to) {
@@ -248,28 +294,21 @@ ACT.ruleDel = d => {
 ACT.ruleApply = async d => {
   const r = RULES.find(x => x.id === d.id); if (!r) return;
   let p;
-  try { await flush(); p = await apiJSON('/rules/test', { method: 'POST', body: JSON.stringify({ regra: r, incluir_manuais: true }) }); }
+  try { await settle(); p = await ruleTest(r); }
   catch (e) { toast(e.message); return; }
-  const M = p.itens.filter(x => x.muda), nm = M.filter(x => x.manual).length;
+  const M = p.itens.filter(x => x.muda);
   if (!M.length) { modal({ title: 'Aplicar aos existentes', cancel: 'Fechar', body: `<p style="margin-top:0">${p.pegaria ? `A regra pega ${p.pegaria} lançamentos, mas todos já estão como ela deixaria.` : 'Nenhum lançamento registrado bate com esta regra.'}</p>` }); return; }
   modal({ title: 'Aplicar aos existentes · ' + ruleName(r), wide: true, okLabel: 'Aplicar', body: `<p style="margin-top:0">Se ${esc(ruleCond(r))} → ${esc(ruleActs(r))}.</p>
-    <p><b>${M.length}</b> lançamentos mudariam${p.pegaria > M.length ? ` (outros ${p.pegaria - M.length} já estão assim)` : ''}. Desmarque os que não quer mudar. Depois dá para desfazer.</p>
-    ${nm ? `<label class="ck"><input type="checkbox" id="rinclm"> Incluir também ${nm === 1 ? 'o lançamento' : `os ${nm} lançamentos`} em que você escolheu a categoria à mão</label>` : ''}
-    <div class="list rtl" style="max-height:340px">${M.map(x => `<label class="li ck" style="display:grid;grid-template-columns:auto minmax(0,1fr) auto"><input type="checkbox" name="rid" value="${esc(x.id)}" ${x.manual ? 'data-man="1"' : 'checked'}><span><span class="t">${esc(x.desc)}</span><br><span class="s">${fd(x.d)} · ${esc(ruleChange(x))}${x.manual ? ' · categoria escolhida à mão' : ''}</span></span><span class="n">${money(x.v, x.m)}</span></label>`).join('')}</div>`,
-    onOpen: (dl, f) => { const c = $('#rinclm', dl); if (c) c.onchange = () => f.querySelectorAll('input[data-man]').forEach(i => { i.checked = c.checked; }); },
+    <p><b>${M.length}</b> ${M.length === 1 ? 'lançamento mudaria' : 'lançamentos mudariam'}${p.pegaria > M.length ? ` (outros ${p.pegaria - M.length} já estão assim)` : ''}. Desmarque os que não quer mudar. Depois dá para desfazer.</p>${rulePick(M)}`,
+    onOpen: (dl, f) => f.addEventListener('change', e => rulePickAll(f, e.target)),
     ok: (v, f, dl) => {
-      const ids = [...f.querySelectorAll('input[name=rid]:checked')].map(i => i.value); if (!ids.length) return 'Marque pelo menos um lançamento.';
-      busyRun(dl, async () => {
-        const res = await apiJSON(`/rules/${encodeURIComponent(r.id)}/apply`, { method: 'POST', body: JSON.stringify({ incluir_manuais: true, ids }) });
-        await reload();
-        toastAct(`${res.alterados} lançamentos alterados pela regra.`, 'Desfazer', () => ACT.ruleUndo({ id: r.id }, null, null, true));
-      }, 'Aplicando…');
-      return true;
+      const ids = ruleIds(f); if (!ids.length) return 'Marque pelo menos um lançamento.';
+      busyRun(dl, () => ruleApplyIds(r.id, ids), 'Aplicando…'); return true;
     } });
 };
 ACT.ruleUndo = (d, el, e, direto) => {
   const r = RULES.find(x => x.id === d.id); if (!r || !r.ultima) return;
-  const run = async () => { await flush(); const res = await apiJSON(`/rules/${encodeURIComponent(r.id)}/undo`, { method: 'POST' }); await reload(); return `${res.restaurados} lançamentos voltaram ao que eram.`; };
+  const run = async () => { await settle(); const res = await apiJSON(`/rules/${encodeURIComponent(r.id)}/undo`, { method: 'POST' }); await reload(); return `${res.restaurados} lançamentos voltaram ao que eram.`; };
   if (direto) { run().then(toast, err => toast(err.message)); return; }
   modal({ title: 'Desfazer a regra', okLabel: 'Desfazer', cancel: 'Voltar', body: `<p style="margin-top:0">Os ${r.ultima.n} lançamentos alterados por <b>${esc(ruleName(r))}</b> em ${fd(r.ultima.d)}${r.ultima.h ? ' às ' + esc(r.ultima.h) : ''} voltam ao que eram antes (categoria, nome, tags e status).</p>`,
     ok: (v, f, dl) => { busyRun(dl, run, 'Desfazendo…'); return true; } });

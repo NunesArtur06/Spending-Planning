@@ -66,6 +66,8 @@ def actions_text(rule: dict, cats: dict[str, dict]) -> str:
         parts.append(f"nome “{rule['nome_padrao'].strip()}”")
     if (rule.get("tag") or "").strip():
         parts.append(f"tag {rule['tag'].strip()}")
+    if rule.get("graf") is False:
+        parts.append("fora dos gráficos")
     return ", ".join(parts)
 
 

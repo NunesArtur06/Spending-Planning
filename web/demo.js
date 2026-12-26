@@ -142,14 +142,16 @@ function demoGenerate() {
   INV_MOVS.push({ d: '2026-09-25', tipo: 'rendimento', ativo: 'i3', qtd: 0, v: 186, conta: 'a6', obs: 'Dividendos' });
   INV_MOVS.push({ d: '2026-10-31', tipo: 'taxa', ativo: 'i1', qtd: 0, v: -9.8, conta: 'a6', obs: 'Taxa de custódia' });
   INV_MOVS.forEach((m, i) => m.id = 'mv' + (i + 1));
-  const ap = [85433, 86933, 88433, 89933, 91433], mk = [86120, 87980, 89150, 92470, 95240];
-  ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].forEach((k, i) => INV_SNAP[k] = { aportado: ap[i], mercado: mk[i] });
-  WATCH.push(
-    { id: 'wt1', tk: 'CLMB3', nome: 'Clima Bio S.A.', cot: 22.15, vr: 1.8, m: 'BRL', d: '2026-12-12', fonte: 'Cotação de exemplo' },
-    { id: 'wt2', tk: 'PORT3', nome: 'Portos do Atlântico', cot: 9.87, vr: -0.6, m: 'BRL', d: '2026-12-12', fonte: 'Cotação de exemplo' },
-    { id: 'wt3', tk: 'RNDA11', nome: 'FII Renda Urbana', cot: 104.2, vr: 0.3, m: 'BRL', d: '2026-12-12', fonte: 'Cotação de exemplo' },
-    { id: 'wt4', tk: 'TECH', nome: 'ETF Tecnologia Global', cot: 241.3, vr: -1.2, m: 'USD', d: '2026-12-11', fonte: 'Cotação de exemplo' },
-  );
+  /* Histórico de valores: uma atualização por mês, com as compras e vendas do mês separadas do rendimento */
+  for (const a of ASSETS) {
+    const mv = INV_MOVS.filter(m => m.ativo === a.id && ['compra', 'venda'].includes(m.tipo)), sg = m => m.tipo === 'compra' ? 1 : -1;
+    let q = a.qtd - sum(mv, m => sg(m) * m.qtd), de = ''; a.vals = [];
+    const add = (d, cot, og) => { const L = mv.filter(m => m.d > de && m.d <= d); q = r2(q + sum(L, m => sg(m) * m.qtd)); a.vals.push({ id: `${a.id}-v${a.vals.length}`, d, v: r2(q * cot), cot, qtd: q, net: a.vals.length ? r2(sum(L, m => sg(m) * Math.abs(m.v)) / FX[a.m]) : 0, og }); de = d; };
+    [7, 8, 9, 10, 11].forEach((m, i) => { const d = ds(2026, m, 28); if (d < a.dt) add(d, r2(a.pm + (a.cot - a.pm) * (i + 1 + (i % 2 ? 0.4 : 0)) / 6.5), i ? 'manual' : 'inicial'); });
+    add(a.dt, a.cot, 'manual'); if (mv.some(m => m.d > a.dt)) add(mv.map(m => m.d).sort().at(-1), a.cot, 'movimento');
+  }
+  const A = ASSETS.map(a => [a, atvMovs(a)]);
+  ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].forEach(k => { const x = cartEm(A, monthEnd(k)); INV_SNAP[k] = { aportado: x.apl, mercado: x.v }; });
 
   /* ---------- Contas a pagar ---------- */
   SERIES.push(

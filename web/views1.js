@@ -5,7 +5,7 @@ const PER_OPTS = [['semana', 'Semana'], ['mes', 'Mês'], ['mespassado', 'Mês an
 function periodCtl(u, act, chg) {
   return `<div class="row">${seg(act, u.per, PER_OPTS)}${u.per === 'custom' ? `<input type="date" name="cf" value="${u.cf || HOJE.slice(0, 8) + '01'}" data-chg="${chg}" aria-label="Início do período" style="width:auto;min-height:38px"><input type="date" name="ct" value="${u.ct || HOJE}" data-chg="${chg}" aria-label="Fim do período" style="width:auto;min-height:38px">` : ''}</div>`;
 }
-function goTx(f) { Object.assign(UI.tx, TXF0, { tab: 'lanc', lim: 60 }, f); UI.tx.sel.clear(); go('transacoes'); }
+function goTx(f) { Object.assign(UI.tx, TXF0, { tab: 'lanc', lim: 60, perC: false }, f); UI.tx.sel.clear(); go('transacoes'); }
 
 function srcName(t) { const c = t.cartao && cardOf(t.cartao), a = t.conta && accOf(t.conta); return c && c.mod === 'credito' ? `${c.nome}${digs(c)}` : c ? `${a ? a.nome : ''} (débito${digs(c)})` : a ? a.nome : '—'; }
 ACT.dper = d => { UI.dash.per = d.v; render(); };
@@ -182,9 +182,29 @@ ACT.cardEdit = d => {
 };
 
 /* ================= TRANSAÇÕES ================= */
-function txFiltered() {
-  const u = UI.tx, q = norm(u.q);
-  const L = T.filter(t => (!q || norm(`${t.desc} ${t.obs || ''} ${catOf(t.cat).nome} ${t.ext || ''}`).includes(q)) && (!u.de || t.d >= u.de) && (!u.ate || t.d <= u.ate) && (!u.conta || t.conta === u.conta) && (!u.cartao || t.cartao === u.cartao) && (!u.cat || t.cat === u.cat) && (!u.tipo || t.tipo === u.tipo) && (!u.mov || (ACTIVE(t) && isMov(t) && (u.mov === 'ent' ? t.v > 0 : t.v < 0))) && (!u.st || t.st === u.st) && (!u.og || t.og === u.og));
+/* Valor digitado na busca: "45,90", "45.90", "R$ 45,90" e "1.234,56" acham o valor exato; inteiro acha todos os centavos
+   ("45" vai de 45,00 a 45,99). Em centavos; sinal 0 = entradas e saídas. A exportação usa a mesma regra (value_query). */
+function valorBusca(q) {
+  const m = /^([+\-−]?)\s*(?:r\$)?\s*([+\-−]?)\s*([0-9.,]+)$/i.exec(String(q || '').trim()); if (!m) return null;
+  const s = m[3], g = m[1] || m[2], sinal = !g ? 0 : g === '+' ? 1 : -1;
+  if (/^([0-9]+|[0-9]{1,3}(\.[0-9]{3})+)$/.test(s)) { const n = +s.replace(/\./g, '') * 100; return [n, n + 99, sinal]; }
+  const d = /^([0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+),([0-9]{1,2})$/.exec(s) || /^([0-9]+)\.([0-9]{1,2})$/.exec(s); if (!d) return null;
+  const n = +d[1].replace(/\./g, '') * 100 + +d[2].padEnd(2, '0'); return [n, n, sinal];
+}
+const bateValor = (v, f) => { if (!f) return false; const c = Math.floor(Math.abs(v) * 100 + 0.5); return c >= f[0] && c <= f[1] && (!f[2] || v * f[2] > 0); };
+const txTags = u => u.tag ? u.tag.split('\n') : [];
+const allTags = () => [...new Set(T.flatMap(t => t.tags || []))].sort((a, b) => a.localeCompare(b));
+/* Períodos prontos dos filtros e da exportação */
+const TXPER = [['', 'Todo o período'], ['mes', 'Este mês'], ['mesant', 'Mês anterior'], ['tri', 'Últimos 3 meses'], ['ano', 'Este ano'], ['custom', 'Personalizado']];
+function perRange(k) {
+  const cur = HOJE.slice(0, 7), ant = nextK(cur, -1);
+  return { mes: [cur + '-01', monthEnd(cur)], mesant: [ant + '-01', monthEnd(ant)], tri: [nextK(cur, -2) + '-01', monthEnd(cur)], ano: [cur.slice(0, 4) + '-01-01', cur.slice(0, 4) + '-12-31'] }[k] || ['', ''];
+}
+const perKey = (de, ate) => !de && !ate ? '' : ['mes', 'mesant', 'tri', 'ano'].find(k => perRange(k).join() === [de, ate].join()) || 'custom';
+/* Lista com os filtros da tela; `troca` substitui alguns deles sem mexer na tela (ex.: o período da exportação) */
+function txFiltered(troca) {
+  const u = { ...UI.tx, ...troca }, q = norm(u.q), vq = valorBusca(u.q), tg = txTags(u);
+  const L = T.filter(t => (!q || norm(`${t.desc} ${t.obs || ''} ${catOf(t.cat).nome} ${t.ext || ''}`).includes(q) || bateValor(t.v, vq)) && (!tg.length || (u.tagm === 'todas' ? tg.every(g => (t.tags || []).includes(g)) : tg.some(g => (t.tags || []).includes(g)))) && (!u.de || t.d >= u.de) && (!u.ate || t.d <= u.ate) && (!u.conta || t.conta === u.conta) && (!u.cartao || t.cartao === u.cartao) && (!u.cat || t.cat === u.cat) && (!u.tipo || t.tipo === u.tipo) && (!u.mov || (ACTIVE(t) && isMov(t) && (u.mov === 'ent' ? t.v > 0 : t.v < 0))) && (!u.st || t.st === u.st) && (!u.og || t.og === u.og));
   const key = { d: t => t.d + t.id.padStart(8, '0'), desc: t => norm(t.desc), v: t => tv(t), cat: t => catOf(t.cat).nome }[u.sort];
   return L.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * u.dir; });
 }
@@ -202,27 +222,55 @@ function vTx() {
   if (u.tab === 'conc') return head + vConc(conc);
   if (u.tab === 'imp') return head + vImports();
   const L = txFiltered(), act = L.filter(ACTIVE), R = sum(act.filter(t => t.tipo === 'receita'), tv), D = -sum(act.filter(isDesp), tv), mv = act.filter(isMov), E = sum(mv.filter(t => t.v > 0), tv), S = -sum(mv.filter(t => t.v < 0), tv);
-  const has = Object.keys(TXF0).some(k => u[k]);
-  const opt = (name, opts, label) => `<label>${label}<select data-chg="txF" name="${name}"><option value="">Todos</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${u[name] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const opt = (name, opts, label, todos = 'Todos') => `<label>${label}<select data-chg="txF" id="txf-${name}" name="${name}"><option value="">${todos}</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${u[name] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
   const th = (k, l, cls = '') => `<th class="${cls}"><button data-act="txSort" data-k="${k}">${l}${u.sort === k ? (u.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
+  const per = u.perC ? 'custom' : perKey(u.de, u.ate), sel = txTags(u), tags = [...new Set([...allTags(), ...sel])], chips = txChips(u), nAdv = ['tipo', 'mov', 'st', 'og'].filter(k => u[k]).length + sel.length;
   const vis = L.slice(0, u.lim), allSel = vis.length && vis.every(t => u.sel.has(t.id));
   return head + `<div class="filters">
-    <label style="flex:2 1 220px;max-width:340px">Buscar<input type="search" id="txq" data-inp="txQ" value="${esc(u.q)}" placeholder="Descrição, categoria, identificador"></label>
-    <label>De<input type="date" name="de" data-chg="txF" value="${u.de}"></label><label>Até<input type="date" name="ate" data-chg="txF" value="${u.ate}"></label>
-    ${opt('conta', accOpts(true), 'Conta')}${opt('cartao', CARDS.map(c => [c.id, c.nome]), 'Cartão')}${opt('cat', catOpts(), 'Categoria')}${opt('tipo', Object.entries(TIPOS), 'Tipo')}${opt('mov', [['ent', 'Entradas'], ['sai', 'Saídas']], 'Movimento nas contas')}${opt('st', STX.map(s => [s, s]), 'Status')}${opt('og', Object.entries(ORIG), 'Origem')}
-    ${has ? '<button class="btn" data-act="txClear" style="align-self:flex-end">Limpar filtros</button>' : ''}</div>
+    <label class="fq">Buscar<input type="search" id="txq" data-inp="txQ" value="${esc(u.q)}" placeholder="Nome ou valor, ex.: 45,90"></label>
+    <label>Período<select data-chg="txPer" id="txf-per">${TXPER.map(([v, l]) => `<option value="${v}" ${per === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${per === 'custom' ? `<label class="fd">De<input type="date" id="txf-de" name="de" data-chg="txF" value="${u.de}"></label><label class="fd">Até<input type="date" id="txf-ate" name="ate" data-chg="txF" value="${u.ate}"></label>` : ''}
+    ${opt('cat', catOpts(), 'Categoria', 'Todas')}
+    <label>Conta ou cartão<select data-chg="txOrg" id="txf-org"><option value="">Todos</option>${ACCOUNTS.length ? `<optgroup label="Contas">${accOpts(true).map(([v, l]) => `<option value="a:${esc(v)}" ${u.conta === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>` : ''}${CARDS.length ? `<optgroup label="Cartões">${CARDS.map(c => `<option value="k:${esc(c.id)}" ${u.cartao === c.id && !u.conta ? 'selected' : ''}>${esc(c.nome + digs(c))}</option>`).join('')}</optgroup>` : ''}</select></label>
+    <button class="btn" id="txadv" data-act="txAdv" aria-expanded="${!!u.adv}" aria-controls="txadvp">${ic('cfg', 18)} Filtros avançados${nAdv ? ` <span class="cnt" aria-label="${nAdv} ativos">${nAdv}</span>` : ''}</button></div>
+  ${u.adv ? `<div class="filters fadv" id="txadvp" role="group" aria-label="Filtros avançados">
+    ${opt('tipo', Object.entries(TIPOS), 'Tipo')}${opt('mov', [['ent', 'Entradas'], ['sai', 'Saídas']], 'Movimento nas contas')}${opt('st', STX.map(s => [s, s]), 'Status')}${opt('og', Object.entries(ORIG), 'Origem', 'Todas')}
+    <div class="ftags" role="group" aria-label="Tags"><span class="l">Tags</span>${tags.length ? `<div class="chips">${tags.map((g, i) => `<button type="button" class="chipb" id="txtag-${i}" data-act="txTag" data-g="${esc(g)}" aria-pressed="${sel.includes(g)}">${esc(g)}</button>`).join('')}</div>${sel.length > 1 ? seg('txTagM', u.tagm || 'qualquer', [['qualquer', 'Qualquer uma'], ['todas', 'Todas']]) : ''}` : '<span class="note">Nenhum lançamento tem tag ainda. Uma regra de categoria pode pôr tags sozinha.</span>'}</div></div>` : ''}
+  ${chips.length ? `<div class="chips fchips" role="group" aria-label="Filtros ativos">${chips.map(([k, l]) => `<button type="button" class="chipb on" data-act="txDrop" data-k="${esc(k)}" aria-label="Remover filtro: ${esc(l)}">${esc(l)} ${ic('x', 13)}</button>`).join('')}<button class="btn link sm" data-act="txClear">Limpar filtros</button></div>` : ''}
   <p class="note" style="margin:0 0 10px">${L.length} lançamentos · nas contas: entradas ${mb(E)}, saídas ${mb(S)} · por categoria: receitas ${mb(R)}, despesas ${mb(D)} (só confirmados e conciliados; receitas e despesas não contam transferências, aportes e pagamentos de fatura)</p>
   ${L.length ? `<div class="tbl"><table class="stack"><thead><tr><th><input type="checkbox" data-chg="txAll" aria-label="Selecionar todos os visíveis" ${allSel ? 'checked' : ''}></th>${th('d', 'Data')}${th('desc', 'Descrição')}${th('cat', 'Categoria')}<th>Conta ou cartão</th><th>Tipo</th><th>Status</th>${th('v', 'Valor', 'n')}</tr></thead><tbody>
   ${vis.map(t => `<tr class="click ${u.sel.has(t.id) ? 'sel' : ''} ${t.st === 'cancelado' ? 'canc' : ''}" data-act="txOpen" data-id="${t.id}"><td><input type="checkbox" data-chg="txSel" data-id="${t.id}" aria-label="Selecionar ${esc(t.desc)}" ${u.sel.has(t.id) ? 'checked' : ''}></td><td>${fd(t.d)}</td>
-    <td><span class="ds">${esc(t.desc)}</span>${(t.tags || []).map(g => ` <span class="pill">${esc(g)}</span>`).join('')}<span class="sub">${ORIG[t.og]}${t.parc ? ' · parcela ' + t.parc : ''}${t.tid ? ' · ' + t.tid : ''}${t.ext ? ' · ' + esc(t.ext) : ''}</span></td><td>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ''}</td>
+    <td><span class="ds">${esc(t.desc)}</span>${(t.tags || []).map(g => ` <span class="pill">${esc(g)}</span>`).join('')}${foraGraf().has(t.id) ? ' <span class="pill">fora dos gráficos</span>' : ''}<span class="sub">${ORIG[t.og]}${t.parc ? ' · parcela ' + t.parc : ''}${t.tid ? ' · ' + t.tid : ''}${t.ext ? ' · ' + esc(t.ext) : ''}</span></td><td>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ''}</td>
     <td>${esc(srcName(t))}</td><td>${TIPOS[t.tipo]}</td><td>${badge(t.st)}</td><td class="n ${t.v > 0 ? 'up' : ''}"><b>${money(t.v, t.m)}</b></td></tr>`).join('')}</tbody></table></div>
   ${L.length > u.lim ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="txMore">Mostrar mais (${L.length - u.lim} restantes)</button></div>` : ''}` : empty('Nenhum lançamento encontrado', 'Ajuste a busca ou os filtros.')}
   ${u.sel.size ? `<div class="batch"><b>${u.sel.size} selecionados</b><select id="bcat" aria-label="Nova categoria">${catOpts().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><button class="btn sm" data-act="batchCat">Aplicar categoria</button><button class="btn sm" data-act="batchConf">Confirmar</button><button class="btn sm danger" data-act="batchCanc">Cancelar lançamentos</button><button class="btn sm" data-act="batchClear">Limpar seleção</button></div>` : ''}`;
 }
 ACT.txTab = d => { UI.tx.tab = d.v; render(); };
-ACT.txF = (d, el) => { UI.tx[el.name] = el.value; UI.tx.lim = 60; render(); };
+/* Filtros ativos, um por etiqueta: [chave para remover, texto] */
+function txChips(u) {
+  const c = [];
+  if (u.q) c.push(['q', `${valorBusca(u.q) ? 'nome ou valor' : 'busca'} “${u.q}”`]);
+  if (u.de || u.ate) c.push(['per', { mes: 'este mês', mesant: 'mês anterior', tri: 'últimos 3 meses', ano: 'este ano' }[perKey(u.de, u.ate)] || (u.de && u.ate ? `${fd(u.de)} a ${fd(u.ate)}` : u.de ? `a partir de ${fd(u.de)}` : `até ${fd(u.ate)}`)]);
+  if (u.conta) c.push(['conta', 'conta ' + (accOf(u.conta)?.nome || '')]);
+  if (u.cartao) c.push(['cartao', 'cartão ' + (cardOf(u.cartao)?.nome || '')]);
+  if (u.cat) c.push(['cat', 'categoria ' + catOf(u.cat).nome]);
+  if (u.tipo) c.push(['tipo', 'tipo ' + TIPOS[u.tipo]]);
+  if (u.mov) c.push(['mov', u.mov === 'ent' ? 'entradas nas contas' : 'saídas das contas']);
+  if (u.st) c.push(['st', 'status ' + u.st]);
+  if (u.og) c.push(['og', 'origem ' + ORIG[u.og]]);
+  const tg = txTags(u); tg.forEach(g => c.push(['tag:' + g, 'tag ' + g + (tg.length > 1 && u.tagm === 'todas' ? ' (todas)' : '')]));
+  return c;
+}
+const txSet = (o, foco) => { Object.assign(UI.tx, o, { lim: 60 }); foco ? keepFocus(foco, render) : render(); };
+ACT.txF = (d, el) => { if (el.type === 'date' && el.value && el.value < '1900') return; txSet({ [el.name]: el.value }, el.id); };
+ACT.txPer = (d, el) => { if (el.value === 'custom') { txSet({ perC: true }, el.id); return; } const [de, ate] = perRange(el.value); txSet({ de, ate, perC: false }, el.id); };
+ACT.txOrg = (d, el) => { const [k, ...id] = el.value.split(':'), v = id.join(':'); txSet({ conta: k === 'a' ? v : '', cartao: k === 'k' ? v : '' }, el.id); };
+ACT.txAdv = () => txSet({ adv: !UI.tx.adv }, 'txadv');
+ACT.txTag = (d, el) => { const L = txTags(UI.tx), i = L.indexOf(d.g); i < 0 ? L.push(d.g) : L.splice(i, 1); txSet({ tag: L.join('\n'), tagm: L.length > 1 ? UI.tx.tagm : '' }, el.id); };
+ACT.txTagM = d => txSet({ tagm: d.v === 'todas' ? 'todas' : '' });
+ACT.txDrop = d => { if (d.k === 'per') txSet({ de: '', ate: '', perC: false }, 'txf-per'); else if (d.k.startsWith('tag:')) { const L = txTags(UI.tx).filter(g => g !== d.k.slice(4)); txSet({ tag: L.join('\n'), tagm: L.length > 1 ? UI.tx.tagm : '' }, 'txq'); } else txSet({ [d.k]: '' }, 'txq'); };
 ACT.txQ = (d, el) => { UI.tx.q = el.value; UI.tx.lim = 60; keepFocus('txq', render); };
-ACT.txClear = () => { Object.assign(UI.tx, TXF0); render(); };
+ACT.txClear = () => txSet({ ...TXF0, perC: false }, 'txq');
 ACT.txSort = d => { const u = UI.tx; if (u.sort === d.k) u.dir *= -1; else { u.sort = d.k; u.dir = d.k === 'desc' || d.k === 'cat' ? 1 : -1; } render(); };
 ACT.txMore = () => { UI.tx.lim += 60; render(); };
 ACT.txSel = (d, el) => { el.checked ? UI.tx.sel.add(d.id) : UI.tx.sel.delete(d.id); render(); };
@@ -258,7 +306,7 @@ function txDrawer(id) {
       ${t.tipo === 'despesa' && c && !t.estornado && ACTIVE(t) && !t.parc ? `<button class="btn sm" data-act="estorno" data-id="${t.id}">Estornar compra</button>` : ''}${t.st === 'conciliado' && mesc ? `<button class="btn sm" data-act="unconc" data-id="${t.id}">Desfazer conciliação</button>` : ''}
       ${t.st !== 'cancelado' ? `<button class="btn sm danger" data-act="txCanc" data-id="${t.id}">${t.tid && OWN.includes(t.tipo) ? 'Estornar transferência' : 'Cancelar'}</button>` : ''}</div>
     <dl class="kv"><dt>Data efetiva</dt><dd>${fd(t.d)}</dd><dt>Competência</dt><dd>${fd(t.dc || t.d)}</dd><dt>Conta</dt><dd>${t.conta ? esc(accOf(t.conta).nome) : '—'}</dd><dt>Cartão</dt><dd>${c ? `${esc(c.nome)}${digs(c)}${c.mod === 'credito' && t.tipo !== 'pagamento_fatura' ? ` · fatura de ${fmesL(invKey(c, t.d))}` : ''}` : '—'}</dd>
-    <dt>Categoria</dt><dd>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? ' › ' + esc(t.sub) : ''}${t.catManual ? ' <span class="note">(escolhida por você)</span>' : ''}</dd>${(t.tags || []).length ? `<dt>Tags</dt><dd>${t.tags.map(g => `<span class="pill">${esc(g)}</span>`).join(' ')}</dd>` : ''}${t.regra ? `<dt>Regra</dt><dd>${esc(RULES.find(r => r.id === t.regra) ? ruleName(RULES.find(r => r.id === t.regra)) : 'regra excluída')}</dd>` : ''}${t.parc ? `<dt>Parcela</dt><dd>${t.parc}</dd>` : ''}<dt>Identificador externo</dt><dd>${esc(t.ext || '—')}</dd>${t.arq ? `<dt>Arquivo de origem</dt><dd>${esc(t.arq)}${t.pos != null ? ` · registro ${t.pos}` : ''}</dd>` : ''}
+    <dt>Categoria</dt><dd>${sw(catOf(t.cat).c)}${esc(catOf(t.cat).nome)}${t.sub ? ' › ' + esc(t.sub) : ''}${t.catManual ? ' <span class="note">(escolhida por você)</span>' : ''}</dd>${(t.tags || []).length ? `<dt>Tags</dt><dd>${t.tags.map(g => `<span class="pill">${esc(g)}</span>`).join(' ')}</dd>` : ''}${t.regra ? `<dt>Regra</dt><dd>${esc(RULES.find(r => r.id === t.regra) ? ruleName(RULES.find(r => r.id === t.regra)) : 'regra excluída')}</dd>` : ''}${foraGraf().has(t.id) ? `<dt>Gráficos</dt><dd>fora dos gráficos pela regra ${esc(ruleName(foraGraf().get(t.id)))}</dd>` : ''}${t.parc ? `<dt>Parcela</dt><dd>${t.parc}</dd>` : ''}<dt>Identificador externo</dt><dd>${esc(t.ext || '—')}</dd>${t.arq ? `<dt>Arquivo de origem</dt><dd>${esc(t.arq)}${t.pos != null ? ` · registro ${t.pos}` : ''}</dd>` : ''}
     ${t.tid ? `<dt>Vínculo</dt><dd>${t.tid}</dd>` : ''}${t.fat ? `<dt>Fatura liquidada</dt><dd>${esc(cardOf(t.fat.split(':')[0]).nome)} · ${fmesL(t.fat.split(':')[1])}</dd>` : ''}<dt>Observação</dt><dd>${esc(t.obs || '—')}</dd><dt>Registro</dt><dd>${t.id}</dd></dl>
     ${par.length ? `<h3 class="gap2">Outro lado da transferência</h3>${par.map(link).join('<br>')}` : ''}
     ${pai ? `<h3 class="gap2">Compra original</h3>${link(pai)}` : ''}${filhos.length ? `<h3 class="gap2">Estornos vinculados</h3>${filhos.map(link).join('<br>')}` : ''}

@@ -54,8 +54,10 @@ Importar o mesmo arquivo de novo não duplica nada. As alterações são salvas 
 
 **Mais recursos**
 
-- **Regras de categoria** (*Configurações → Regras de categoria*): "se a descrição contém *uber*, é Transporte". A regra pode olhar também o valor (exato ou numa faixa), a conta ou o cartão e se é entrada ou saída, e pode dar um nome padrão, pôr uma tag, ignorar o lançamento na importação ou só sugerir. Vale a primeira regra da lista que bater (arraste para mudar a ordem). As regras agem na importação; para os lançamentos que já existem, *Aplicar aos existentes* mostra antes o que muda e pode ser desfeito. Ao trocar a categoria de um lançamento, o app oferece *Sempre categorizar assim*.
-- **Exportar**: em *Transações*, *Exportar* baixa uma planilha (Excel ou CSV) com exatamente os lançamentos dos filtros da tela. *Relatórios* e *Contas a pagar* também exportam, e o relatório sai em PDF pelo botão *PDF* (use "Salvar como PDF" na janela de impressão).
+- **Regras de categoria** (*Configurações → Regras de categoria*): "se a descrição contém *uber*, é Transporte". A regra pode olhar também o valor (exato ou numa faixa), a conta ou o cartão e se é entrada ou saída, e pode dar um nome padrão, pôr uma tag, ignorar o lançamento na importação ou só sugerir. Vale a primeira regra da lista que bater (arraste para mudar a ordem). As regras agem na importação; para os lançamentos que já existem, *Criar e aplicar* (ou *Aplicar aos existentes*, na lista) mostra antes o que muda e pode ser desfeito. Desligando *Mostrar nos gráficos*, o que bate com a regra sai dos gráficos e totais por categoria do Dashboard e dos Relatórios, sem mexer em saldos, faturas e orçamentos. Ao trocar a categoria de um lançamento, o app oferece *Sempre categorizar assim*.
+- **Busca e filtros**: em *Transações*, a busca aceita nome ou valor (`45,90` acha entradas e saídas; `45` acha de 45,00 a 45,99; `-45` só saídas). Tipo, movimento, status, origem e tags ficam em *Filtros avançados*.
+- **Investimentos**: clique num ativo para ver quanto está aplicado, o resultado, as movimentações e cada atualização de valor ("da última vez, foi de X para Y"), com o rendimento separado do que você aplicou ou resgatou.
+- **Exportar**: em *Transações*, *Exportar* baixa uma planilha (Excel ou CSV) com os lançamentos dos filtros da tela, no período que você escolher. *Relatórios* e *Contas a pagar* também exportam, e o relatório sai em PDF pelo botão *PDF* (use "Salvar como PDF" na janela de impressão).
 - **Notas**: valores a cobrar ou a pagar, lembretes e listas, com fotos e PDFs anexados. A nota fixada aparece no Dashboard. Quando o dinheiro passar de mão, *Virar lançamento* ou *Virar conta a pagar* cria o registro e fecha a nota. Notas não mexem nos saldos.
 
 ## Como o projeto funciona
@@ -81,6 +83,7 @@ O site carrega todos os dados ao abrir, faz os cálculos no navegador e envia ao
 | `web/views2.js` | Telas de recorrências, documentos e configurações. |
 | `web/views3.js` | Dashboard, contas, cartões, metas, orçamento, investimentos, contas a pagar e relatórios. |
 | `web/views4.js` | Exportação (planilha e PDF), regras de categoria e notas. |
+| `web/views5.js` | Detalhe de um investimento: histórico de valores e movimentações. |
 | `web/api.js` | Conversa com o backend: carrega e salva os dados. |
 | `web/demo.js` | Dados de exemplo (todos fictícios). |
 | `backend/app/main.py` | Inicia a API e serve o site. |
