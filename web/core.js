@@ -45,6 +45,42 @@ function saldoTotal(ate = HOJE, ids) { return sum(ACCOUNTS.filter(a => ids ? ids
 function txIn(f, to, fn) { return T.filter(t => ACTIVE(t) && t.d >= f && t.d <= to && fn(t)); }
 const receitas = (f, to) => sum(txIn(f, to, t => t.tipo === 'receita'), tv);
 const despesas = (f, to) => -sum(txIn(f, to, isDesp), tv);
+/* Regras com "Mostrar nos gráficos" desligado: os lançamentos delas (os que a regra já alterou e os que batem com a
+   condição) saem dos gráficos e dos totais de receita e despesa por categoria do Dashboard e dos Relatórios.
+   Saldos, faturas, orçamentos, contas a pagar, saúde financeira e a lista de Transações continuam com tudo. */
+function ruleHits(r, t) {
+  const alvo = norm(r.texto); if (!alvo) return false;
+  const op = r.op || 'contem', a = Math.abs(t.v);
+  if (![norm(t.desc), norm(t.banco)].some(x => x && (op === 'contem' ? x.includes(alvo) : op === 'comeca' ? x.startsWith(alvo) : x === alvo))) return false;
+  if ((r.sentido === 'entrada' && t.v <= 0) || (r.sentido === 'saida' && t.v >= 0)) return false;
+  if (r.valor_modo === 'exato' && Math.abs(a - r.valor) >= 0.005) return false;
+  if (r.valor_modo === 'faixa' && (a < r.valor_min - 0.005 || a > r.valor_max + 0.005)) return false;
+  return (!r.conta || t.conta === r.conta) && (!r.cartao || t.cartao === r.cartao);
+}
+let FORA = null; // lançamento → regra que o deixa fora dos gráficos (refeito a cada recalcData)
+function foraGraf() {
+  if (FORA) return FORA;
+  FORA = new Map(); const R = RULES.filter(r => r.graf === false);
+  if (R.length) for (const t of T) if (isDesp(t) || t.tipo === 'receita') { const r = R.find(r => t.regra === r.id || (r.ativo !== false && !r.sugerir && ruleHits(r, t))); if (r) FORA.set(t.id, r); }
+  return FORA;
+}
+const noGraf = t => UI.tudoG || !foraGraf().has(t.id);
+const recG = (f, to) => sum(txIn(f, to, t => t.tipo === 'receita' && noGraf(t)), tv);
+const despG = (f, to) => -sum(txIn(f, to, t => isDesp(t) && noGraf(t)), tv);
+const catG = (k, cat) => -sum(txIn(k + '-01', monthEnd(k), t => isDesp(t) && t.cat === cat && noGraf(t)), tv);
+/* Quanto as regras deixam fora nos períodos [[de, até], …] */
+function foraSoma(per) {
+  let desp = 0, rec = 0, n = 0;
+  const F = foraGraf(); if (F.size) for (const t of T) { if (!F.has(t.id) || !ACTIVE(t) || !per.some(([f, to]) => t.d >= f && t.d <= to)) continue; n++; if (isDesp(t)) desp -= tv(t); else rec += tv(t); }
+  return { desp: r2(desp), rec: r2(rec), n };
+}
+const foraTxt = s => [Math.abs(s.desp) > 0.005 ? `${mb(s.desp)} em despesas` : '', s.rec > 0.005 ? `${mb(s.rec)} em receitas` : ''].filter(Boolean).join(' e ');
+function foraNota(per) {
+  const s = foraSoma(per); if (!s.n) return '';
+  return `<p class="note foran" role="note">${UI.tudoG ? `Mostrando também ${foraTxt(s) || s.n + ' lançamentos'} que suas regras deixam fora dos gráficos.` : `<b>${foraTxt(s) || s.n + ' lançamentos'}</b> fora dos gráficos por regras.`} <button class="btn link sm" data-act="grafTudo">${UI.tudoG ? 'Voltar a esconder' : 'Mostrar tudo'}</button></p>`;
+}
+/* O mesmo aviso em texto, para os parâmetros do relatório exportado */
+const foraParam = per => { const s = foraSoma(per); return !s.n ? '' : UI.tudoG ? ' · inclui o que as regras deixam fora dos gráficos' : ` · ${foraTxt(s) || s.n + ' lançamentos'} fora por regras`; };
 // Entradas e saídas das contas, pela mesma regra do "Minhas Finanças" do BB: todo dinheiro que entra ou sai de uma conta,
 // inclusive transferências entre contas suas e pagamento de fatura. Compras no cartão, aplicações e resgates ficam de fora.
 const MOV_FORA = ['aporte', 'resgate', 'compra_ativo', 'venda_ativo', 'ajuste'];
@@ -315,6 +351,9 @@ function drawCharts(root = document) { for (const [id, fn] of CH) { const el = r
 function niceMax(v) { if (v <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; }
 function axes(W, H, pl, pt, pb, lo, hi, fmt = compact) {
   let s = ''; const ih = H - pt - pb;
+  /* Faixa pequena demais para o formato curto (1,1 mil · 1,1 mil): mostra o número inteiro */
+  if (fmt === compact && lo > 0 && hi < 1e4) fmt = v => num(v, hi - lo < 8 ? 2 : 0);
+  else if (fmt === compact && new Set([0, 1, 2, 3, 4].map(i => compact(lo + (hi - lo) * i / 4))).size < 5) fmt = v => num(v, hi - lo < 8 ? 2 : 0);
   for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = pt + ih - ih * i / 4; s += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--rule2)" stroke-dasharray="3 5"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end">${esc(fmt(v))}</text>`; }
   return s;
 }
@@ -344,21 +383,23 @@ function bars(el, { labels, series, fmt = mb, onClick, tips }) {
 }
 
 /* ---------- Estado da interface ---------- */
-const TXF0 = { q: '', de: '', ate: '', conta: '', cartao: '', cat: '', tipo: '', mov: '', st: '', og: '' };
+const TXF0 = { q: '', de: '', ate: '', conta: '', cartao: '', cat: '', tipo: '', mov: '', st: '', og: '', tag: '', tagm: '' };
 const UI = {
   dash: { per: 'mes', cf: '', ct: '', cat: 'despesa' },
-  tx: { tab: 'lanc', ...TXF0, sort: 'd', dir: -1, sel: new Set(), lim: 60 },
+  tx: { tab: 'lanc', ...TXF0, sort: 'd', dir: -1, sel: new Set(), lim: 60, adv: false, perC: false },
   contas: { inst: '', tipo: '', m: '', st: 'ativa' },
   cartoes: { sel: null, fat: null, cat: '' },
   orc: { mes: HOJE.slice(0, 7), cal: HOJE.slice(0, 7), dia: null },
-  inv: { inst: '', classe: '', bench: false },
+  inv: { inst: '', classe: '', bench: false, per: 'tudo' },
   pagar: { tab: 'prox', jan: 30, cat: '', st: '', conta: '', de: '', ate: '', sort: 'venc', cal: HOJE.slice(0, 7) },
   metas: { sel: null },
   rel: { tab: 'geral', gg: 'mensal', gm: 'todas', ini: HOJE.slice(0, 7), fim: HOJE.slice(0, 7), gran: 'mensal', conta: '', cat: '', ma: HOJE.slice(0, 7), mb: HOJE.slice(0, 7), metric: 'despesas', metaPoup: 20 },
   docs: { q: '', tipo: '', st: '', del: false },
   cfg: { tab: 'perfil' },
+  tudoG: false, // mostrar nos gráficos também o que as regras deixam fora
 };
 const ACT = {};
+ACT.grafTudo = () => { UI.tudoG = !UI.tudoG; render(); };
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]'); if (!a) return;
   const ctl = e.target.closest('input,select,textarea,label,a[href]'); if (ctl && ctl !== a && a.contains(ctl)) return;

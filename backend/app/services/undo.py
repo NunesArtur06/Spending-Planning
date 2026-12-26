@@ -135,9 +135,9 @@ def _revert(before: Any, after: Any, current: Any) -> tuple[Any, list[str]]:
                 out.pop(key, None)
             else:
                 out[key] = b
-        elif key == "hist" and isinstance(c, list) and isinstance(a, list):
+        elif key in ("hist", "vals") and isinstance(c, list) and isinstance(a, list):
             added = [x for x in a if not isinstance(b, list) or x not in b]
-            out[key] = [x for x in c if x not in added]  # tira só as linhas de histórico que a importação incluiu
+            out[key] = [x for x in c if x not in added]  # tira só as linhas (histórico, valores do ativo) que a importação incluiu
         else:
             kept.append(key)
     return out, sorted(kept)

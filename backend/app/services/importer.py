@@ -1637,6 +1637,12 @@ def _balance(ctx: Ctx, rows: list[dict], origins: dict[str, dict]) -> None:
 # ---------------------------------------------------------------------------
 # Confirmação
 # ---------------------------------------------------------------------------
+def _asset_value(a: dict, net: float, arq: str, file_meta: dict, hora: str, depois_de: str = "") -> dict:
+    """Linha do histórico de valores do ativo. `net` separa o dinheiro que entrou ou saiu do que foi rendimento."""
+    return {"id": "vl-" + _h(a["id"], file_meta.get("id"), arq, a["dt"], hora, a["cot"], net)[:12], "d": max(a["dt"], depois_de), "h": hora,
+            "v": round(a["cot"], 2), "cot": a["cot"], "qtd": 1, "net": round(net, 2), "og": "importacao", "arq": arq}
+
+
 def build_changes(state: dict, result: dict, edits: dict, today: date, hora: str, file_meta: dict) -> tuple[dict, dict]:
     """Transforma a análise (com as edições do usuário por linha) nas gravações. Devolve (changes, resumo)."""
     rows, props = result["_rows"], [p for p in result["_props"] if p["marcado"]]
@@ -1783,14 +1789,22 @@ def build_changes(state: dict, result: dict, edits: dict, today: date, hora: str
         d = p["dados"]
         if d["existe"] and d["id"] in assets:
             a = dict(assets[d["id"]])
+            antes, dt0 = float(a.get("cot") or 0), a.get("dt") or d["dt"]
+            a["dt"] = max(dt0, d["dt"])
             if float(a.get("qtd") or 0) == 1:
+                # ativo anterior ao histórico de valores: o valor que ele tinha vira a primeira linha
+                vals = list(a.get("vals") or [{"id": f"{a['id']}-v0", "d": dt0, "v": round(antes, 2), "cot": antes, "qtd": 1, "net": 0, "og": "inicial"}])
                 a["pm"] = max(0.0, round(float(a.get("pm") or 0) + d["net"], 2))
                 a["cot"] = d["valor"]
-            a["dt"] = max(a.get("dt") or d["dt"], d["dt"])
+                if abs(d["valor"] - antes) >= 0.005 or abs(d["net"]) >= 0.005:
+                    vals.append(_asset_value(a, d["net"], arq, file_meta, hora, vals[-1]["d"]))
+                a["vals"] = vals
             up["assets"].append(a)
         else:
-            up["assets"].append({"id": d["id"], "nome": d["nome"], "tk": d["tk"] or "APLIC", "classe": d["classe"], "inst": d["inst"],
-                                 "qtd": 1, "pm": max(0.0, d["net"]), "cot": d["valor"], "m": "BRL", "dt": d["dt"], "orig": d["orig"], "auto": "importacao"})
+            a = {"id": d["id"], "nome": d["nome"], "tk": d["tk"] or "APLIC", "classe": d["classe"], "inst": d["inst"],
+                 "qtd": 1, "pm": max(0.0, d["net"]), "cot": d["valor"], "m": "BRL", "dt": d["dt"], "orig": d["orig"], "auto": "importacao"}
+            a["vals"] = [_asset_value(a, d["net"], arq, file_meta, hora)]
+            up["assets"].append(a)
 
     # Ajuste de saldo
     for p in props:

@@ -127,6 +127,19 @@ class Goal(Rec):
     arq: bool = False
 
 
+class AssetValue(BaseModel):
+    """Uma atualização de valor do ativo. `net` = aplicações menos resgates feitos junto com ela (o resto é rendimento)."""
+
+    model_config = ConfigDict(extra="allow")
+    id: Id
+    d: DateStr
+    v: float = Field(ge=0)
+    cot: float = Field(ge=0)
+    qtd: float = Field(default=1, ge=0)
+    net: float = 0
+    og: Literal["inicial", "manual", "importacao", "movimento"] = "manual"
+
+
 class Asset(Rec):
     nome: Name
     tk: Name
@@ -136,6 +149,7 @@ class Asset(Rec):
     cot: float = Field(ge=0)
     m: Currency = "BRL"
     dt: DateStr
+    vals: list[AssetValue] = Field(default=[], max_length=5000)  # histórico de valores, do mais antigo ao mais novo
 
 
 class InvMov(Rec):
@@ -217,6 +231,7 @@ class Rule(Rec):
     tag: Annotated[str, StringConstraints(max_length=60)] = ""
     ignorar: bool = False
     sugerir: bool = False
+    graf: bool = True  # False: os lançamentos da regra ficam fora dos gráficos e totais por categoria
     usos: int = Field(default=0, ge=0)
     ultima: dict[str, Any] | None = None
 
@@ -233,7 +248,7 @@ class Rule(Rec):
                 raise ValueError("o valor mínimo é maior que o máximo")
         if self.conta and self.cartao:
             raise ValueError("escolha uma conta ou um cartão, não os dois")
-        if not (self.cat or self.nome_padrao.strip() or self.tag.strip() or self.ignorar):
+        if not (self.cat or self.nome_padrao.strip() or self.tag.strip() or self.ignorar or not self.graf):
             raise ValueError("a regra precisa de pelo menos uma ação")
         return self
 

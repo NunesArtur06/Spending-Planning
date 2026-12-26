@@ -30,6 +30,7 @@ const undoImport = id => apiJSON(`/imports/${encodeURIComponent(id)}/undo`, { me
 
 /* ---------- Estado derivado do conjunto de registros ---------- */
 function recalcData() {
+  FORA = null;
   const cur = HOJE.slice(0, 7);
   let ini = HOJE.slice(0, 8) + '01';
   for (const a of ACCOUNTS) { const d = addD(a.ref, 1); if (d < ini) ini = d; }
@@ -64,6 +65,8 @@ function fillState(settings, cols) {
     const x = cols?.[kind]; if (!x) continue;
     if (tipo === 'lista') v.push(...x); else Object.assign(v, x);
   }
+  /* Ativo sem histórico de valores (cadastrado antes de ele existir): o valor atual vira a primeira linha */
+  for (const a of ASSETS) if (!a.vals?.length) a.vals = [{ id: a.id + '-v0', d: [a.dt, ...INV_MOVS.filter(m => m.ativo === a.id).map(m => m.d)].sort().at(-1), v: r2(a.qtd * a.cot), cot: a.cot, qtd: a.qtd, net: 0, og: 'inicial' }];
   /* Listas em que o item mais novo fica no topo */
   const desc = (arr, key) => arr.sort((a, b) => key(b).localeCompare(key(a)));
   desc(AUDIT, a => a.d + ' ' + (a.h || '')); desc(IMPORTS, m => m.d + ' ' + (m.h || '')); desc(DOCS, d => d.env || '');
@@ -130,6 +133,8 @@ async function flush() {
     if (SYNC.again) { SYNC.again = false; scheduleSave(50); }
   }
 }
+/* Espera o salvamento em andamento e envia o que faltar: para usar antes de chamadas que leem os dados no servidor */
+async function settle() { for (let i = 0; i < 200 && SYNC.busy; i++) await new Promise(r => setTimeout(r, 50)); await flush(); }
 function pending() { return SYNC.base ? diffSnap(SYNC.base, snapshot()).n > 0 : false; }
 function setStatus(st, msg = '') {
   SYNC.state = st; const el = $('#live'); if (!el) return;
