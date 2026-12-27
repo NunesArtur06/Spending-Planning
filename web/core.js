@@ -240,11 +240,13 @@ function seriesDates(s) {
   }
   return out.filter(d => d >= s.inicio && (!s.fim || d <= s.fim) && !(s.st === 'pausada' && s.pausa && d > s.pausa));
 }
+/* Lançamento reconhecido pela série: pelo texto `match` ou por um dos apelidos (séries duplicadas que foram juntadas a ela) */
+const serMatches = (s, desc) => [s.match || s.nome, ...(s.alias || [])].some(m => m && norm(desc).includes(norm(m)));
 function obligations() {
   const out = [];
   for (const s of SERIES) for (const venc0 of seriesDates(s)) {
     const id = s.id + '@' + venc0; const o = OVR[id] || {};
-    const auto = T.filter(t => ACTIVE(t) && (s.cartao ? t.cartao === s.cartao : t.conta === s.conta) && isDesp(t) && norm(t.desc).includes(norm(s.match)) && t.d.slice(0, 7) === venc0.slice(0, 7) && !Object.values(LINKS).flat().some(l => l.tx === t.id)).map(t => ({ tx: t.id, v: -t.v, d: t.d }));
+    const auto = T.filter(t => ACTIVE(t) && (s.cartao ? t.cartao === s.cartao : t.conta === s.conta) && isDesp(t) && serMatches(s, t.desc) && t.d.slice(0, 7) === venc0.slice(0, 7) && !Object.values(LINKS).flat().some(l => l.tx === t.id)).map(t => ({ tx: t.id, v: -t.v, d: t.d }));
     out.push(mkOcc({ id, sid: s.id, kind: 'serie', nome: s.nome, cat: s.cat, valor: o.valor ?? (auto.length ? r2(sum(auto, p => p.v)) : s.valor), m: s.m, venc: o.venc ?? venc0, conta: s.conta, freq: s.freq, pagos: [...auto, ...(LINKS[id] || [])], canc: !!o.canc, obs: o.obs || '', anexos: o.anexos || [] }));
   }
   for (const b of BILLS) out.push(mkOcc({ ...b, kind: 'unica', freq: 'única', pagos: [...b.pagos] }));

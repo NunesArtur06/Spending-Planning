@@ -1453,15 +1453,35 @@ def _pair_transfers(ctx: Ctx, rows: list[dict]) -> None:
 
 # ----- recorrências e assinaturas -----
 def _recurrences(ctx: Ctx, rows: list[dict], kind: str) -> None:
+    from app.services.series_dedupe import series_match  # importado aqui: series_dedupe usa as funções deste módulo
+
     def src(x: dict) -> tuple[str, str]:
         return ("cartao", x["cartao"]) if x.get("cartao") and kind == "cartao" else ("conta", x.get("conta") or "")
 
-    def has_series(s_key: tuple[str, str], desc: str) -> dict | None:
+    def same_src(s: dict, s_key: tuple[str, str]) -> bool:
+        return (s.get("cartao") == s_key[1]) if s_key[0] == "cartao" else (s.get("conta") == s_key[1] and not s.get("cartao"))
+
+    def has_series(s_key: tuple[str, str], desc: str, valor: float | None = None, cat: str | None = None) -> dict | None:
+        """Série que já cobre estes gastos: a que reconhece o texto do lançamento ou, quando o valor é dado,
+        uma do mesmo estabelecimento com valor parecido na mesma conta ou cartão (evita duas séries para a
+        mesma assinatura escrita de outro jeito no extrato)."""
         text = _nn(desc)
-        for s in ctx.series:
-            same_src = (s.get("cartao") == s_key[1]) if s_key[0] == "cartao" else (s.get("conta") == s_key[1] and not s.get("cartao"))
-            if same_src and s.get("match") and _nn(s["match"]) in text:
+        pool = [s for s in ctx.series if s.get("st") != "encerrada" and same_src(s, s_key)]
+        for s in pool:
+            if any(_nn(m) and _nn(m) in text for m in [s.get("match") or "", *(s.get("alias") or [])]):
                 return s
+        if valor is not None:
+            for s in pool:
+                if series_match(s, desc, valor, cat):
+                    return s
+        return None
+
+    def proposed_series(s_key: tuple[str, str], desc: str, valor: float, cat: str | None) -> dict | None:
+        """Série já sugerida nesta mesma importação para o mesmo estabelecimento, valor e origem."""
+        for p in ctx.props.values():
+            d = p["dados"]
+            if p["tipo"] == "serie" and same_src(d, s_key) and series_match(d, desc, valor, cat):
+                return p
         return None
 
     groups: dict[tuple, list] = defaultdict(list)
@@ -1482,21 +1502,34 @@ def _recurrences(ctx: Ctx, rows: list[dict], kind: str) -> None:
         if not file_rows:
             continue
         r0 = file_rows[-1]
+        months = {d[:7] for d, _, _ in items}
+        vals = [v for _, v, _ in items]
+        days = [_d(d).day for d, _, _ in items]
+        med_v, med_d = median(vals), median(days)
         existing = has_series(sk, r0["desc"])
+        if not existing:
+            regular = len(months) >= 2 and all(abs(v - med_v) <= max(0.35 * med_v if r0.get("cat") == "casa" else 0.15 * med_v, 1) for v in vals) \
+                and all(min(abs(dd - med_d), 31 - abs(dd - med_d)) <= 6 for dd in days) and len(items) <= len(months) + 1
+            sub_name = r0.get("assinatura")
+            scheduled = any(x.get("agendado") for x in file_rows)
+            if not (regular or sub_name or scheduled):
+                continue
+            # Seria uma série nova: antes, confere se já existe uma do mesmo estabelecimento, valor e origem
+            existing = has_series(sk, r0["desc"], med_v, r0.get("cat"))
         if existing:
             for x in file_rows:
                 x["tags"].append("recorrente")
                 x["notas"].append(f"Pagamento da conta recorrente \"{existing['nome']}\"")
             continue
-        months = {d[:7] for d, _, _ in items}
-        vals = [v for _, v, _ in items]
-        days = [_d(d).day for d, _, _ in items]
-        med_v, med_d = median(vals), median(days)
-        regular = len(months) >= 2 and all(abs(v - med_v) <= max(0.35 * med_v if r0.get("cat") == "casa" else 0.15 * med_v, 1) for v in vals) \
-            and all(min(abs(dd - med_d), 31 - abs(dd - med_d)) <= 6 for dd in days) and len(items) <= len(months) + 1
-        sub_name = r0.get("assinatura")
-        scheduled = any(x.get("agendado") for x in file_rows)
-        if not (regular or sub_name or scheduled):
+        twin = proposed_series(sk, r0["desc"], med_v, r0.get("cat"))
+        if twin:
+            # Mesmo estabelecimento escrito de outro jeito neste extrato: os lançamentos vão para a série já sugerida
+            alias = twin["dados"].setdefault("alias", [])
+            if k != twin["dados"].get("match") and k not in alias:
+                alias.append(k)
+            for x in file_rows:
+                x["tags"].append("recorrente")
+                x["props"].append(twin["id"])
             continue
         nome = sub_name or (r0["desc"][:60])
         card = ctx.card(sk[1]) if sk[0] == "cartao" else None
