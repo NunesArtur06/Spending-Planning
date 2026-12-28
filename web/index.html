@@ -198,7 +198,7 @@ button.li:hover{background:var(--surf2)}
 .note{font-size:12.5px;color:var(--faint)}
 .tabs{display:flex;width:max-content;max-width:100%;gap:0;background:var(--soft);border-radius:999px;padding:3px;margin-bottom:18px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
-.tabs button{border:0;background:none;padding:0 15px;height:34px;font:600 13px var(--f);color:var(--mut);border-radius:999px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;transition:background-color .35s var(--ease),color .2s,box-shadow .35s}
+.tabs button{flex:none;border:0;background:none;padding:0 15px;height:34px;font:600 13px var(--f);color:var(--mut);border-radius:999px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;transition:background-color .35s var(--ease),color .2s,box-shadow .35s}
 .tabs button:hover{color:var(--ink)}
 .tabs .cnt{display:inline-block;min-width:20px;text-align:center;border-radius:99px;padding:0 6px;margin-left:6px;font-size:11px;font-weight:700;line-height:18px}
 :root[data-theme=dark] .tabs button[aria-selected=true] .cnt{background:rgb(0 0 0/.15)}
@@ -630,6 +630,10 @@ body.printing #main{width:186mm}
  *{animation:none!important;transition:none!important}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+/* Faixa de versão de testes (APP_BANNER) */
+#banner{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:6px 16px;background:var(--vio,#8733FF);color:#fff;font-size:13px;font-weight:600;text-align:center}
+#banner .btn{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.4)}
+@media (max-width:700px){#banner{font-size:12px;padding:4px 10px;gap:8px}#banner .btn{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -668,5 +672,6 @@ body.printing #main{width:186mm}
 <script src="views2.js"></script>
 <script src="views4.js"></script>
 <script src="views5.js"></script>
+<script src="conta.js"></script>
 </body>
 </html>

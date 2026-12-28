@@ -40,7 +40,9 @@ macOS ou Linux, dentro da pasta `backend`:
 .venv/bin/python -m uvicorn app.main:app --port 8000
 ```
 
-**3. Abra** <http://localhost:8000> no navegador.
+**3. Abra** <http://localhost:8000> no navegador e crie a sua conta.
+
+A primeira conta criada fica com os dados que já estavam no app (quem usava antes do login não perde nada) e é a administradora: é ela que lê os feedbacks. Depois dela, só entra quem tiver um código de convite (ver [Publicar para testes](#publicar-para-testes)).
 
 O app começa vazio. Para conhecer as telas sem usar seus dados, clique em **Carregar dados de exemplo** (dá para apagar depois em *Configurações*). Para parar, aperte `Ctrl+C` no terminal.
 
@@ -119,7 +121,35 @@ A documentação das rotas da API fica em <http://localhost:8000/docs> com o app
 
 ## Dados
 
-- Tudo fica no seu computador, na pasta `data/`.
+- Rodando no seu computador, tudo fica na pasta `data/`. Cada conta só vê os próprios dados e arquivos.
 - **Backup:** *Configurações → Baixar backup* (inclui regras e notas; os arquivos anexados ficam em `data/arquivos`); para voltar, *Restaurar backup*.
 - **Zerar o app:** *Configurações → Apagar todos os dados*. Ou pare o servidor e apague a pasta `data/`.
 - Para mudar onde os dados ficam, copie `backend/.env.example` para `backend/.env` e ajuste `DATABASE_URL` e `FILES_DIR`.
+- **Contas:** em *Configurações → Conta e privacidade* dá para sair, trocar a senha e apagar a conta (apaga também os dados e os arquivos dela). As senhas ficam guardadas só como hash (scrypt).
+
+## Publicar para testes
+
+O app pode ficar online no [Fly.io](https://fly.io) para outras pessoas testarem, cada uma com a própria conta. Ele roda numa máquina pequena em São Paulo, com um disco de 1 GB para o banco, os arquivos e os backups. Quando ninguém está usando, a máquina desliga sozinha e liga de novo no primeiro acesso (leva alguns segundos).
+
+**Configuração (uma vez só, dá para fazer pelo celular)**
+
+1. Crie uma conta no Fly.io.
+2. No painel do Fly, escolha a organização *Personal* e abra **Tokens**. Crie um token da organização e copie.
+3. No GitHub, abra o repositório em **Settings → Secrets and variables → Actions**:
+   - aba **Secrets**: crie `FLY_API_TOKEN` com o token do passo 2;
+   - aba **Secrets**: crie `INVITE_CODES` com um ou mais códigos de convite separados por vírgula (ex.: `amigos2027`);
+   - aba **Variables**: crie `FLY_APP` com o nome do app, que vira o endereço `https://NOME.fly.dev`. Tem que ser único no Fly (ex.: `spending-planning-artur`).
+4. Em **Actions**, abra **Configurar Fly.io** e clique em **Run workflow**. Ele cria o app e o disco, grava os convites e publica. O endereço aparece no resumo da execução.
+5. Abra o endereço e **crie a sua conta antes de mandar os convites**: a primeira conta é a administradora.
+
+**Convidar pessoas:** mande o link `https://NOME.fly.dev/entrar.html?convite=SEU-CODIGO`; o código já vem preenchido. Para trocar ou encerrar convites, mude `INVITE_CODES` e rode **Configurar Fly.io** de novo. Quem já tem conta continua entrando.
+
+**Atualizações:** cada push na `main` (ou merge de PR) publica a versão nova sozinho, pela automação **Deploy**.
+
+**Feedback:** quem testa usa o botão de balão no topo (ou a faixa "Versão de testes"). Os comentários chegam em *Configurações → Feedback*, só para a conta administradora, com a tela em que a pessoa estava.
+
+**Backups:** o app guarda uma cópia do banco por dia em `/data/backups` (as 7 mais recentes). Os arquivos enviados ficam em `/data/arquivos`.
+
+**Privacidade:** os dados de quem testa ficam no servidor que você controla. Avise as pessoas disso antes de elas importarem extratos reais.
+
+**Custo:** o plano gratuito do Fly.io inclui US$ 5 de uso por mês, o que deve cobrir uma máquina pequena com desligamento automático e um disco de 1 GB. Se o uso passar disso, o Fly cobra a diferença; acompanhe em *Billing* no painel.
