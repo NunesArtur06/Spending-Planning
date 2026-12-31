@@ -1,5 +1,5 @@
 # Configuração inicial do Fly.io: rode uma vez pela aba Actions (botão "Run workflow").
-# Cria o app e o disco em São Paulo, grava os códigos de convite e faz o primeiro deploy.
+# Cria o app e o disco em Ashburn (EUA), grava os códigos de convite e faz o primeiro deploy.
 # Rodar de novo é seguro: só atualiza os códigos de convite e publica outra vez.
 name: Configurar Fly.io
 
@@ -31,7 +31,7 @@ jobs:
         run: |
           n=$(flyctl volumes list --app "$FLY_APP" --json | jq '[.[] | select(.name == "dados")] | length')
           if [ "$n" = "0" ]; then
-            flyctl volumes create dados --app "$FLY_APP" --region gru --size 1 --yes
+            flyctl volumes create dados --app "$FLY_APP" --region iad --size 1 --yes
           else
             echo "Disco 'dados' já existe."
           fi
