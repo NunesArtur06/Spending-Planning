@@ -2,7 +2,7 @@
 # O nome do app vem da variável FLY_APP do GitHub (Settings > Secrets and variables > Actions > Variables);
 # o valor abaixo só é usado se ela não existir.
 app = "spending-planning"
-primary_region = "gru"  # São Paulo
+primary_region = "iad"  # Ashburn, EUA (o Fly está fechando São Paulo)
 
 [env]
   APP_BANNER = "Versão de testes · seus comentários ajudam a melhorar o app"

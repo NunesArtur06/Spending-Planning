@@ -130,7 +130,7 @@ A documentação das rotas da API fica em <http://localhost:8000/docs> com o app
 
 ## Publicar para testes
 
-O app pode ficar online no [Fly.io](https://fly.io) para outras pessoas testarem, cada uma com a própria conta. Ele roda numa máquina pequena em São Paulo, com um disco de 1 GB para o banco, os arquivos e os backups. Quando ninguém está usando, a máquina desliga sozinha e liga de novo no primeiro acesso (leva alguns segundos).
+O app pode ficar online no [Fly.io](https://fly.io) para outras pessoas testarem, cada uma com a própria conta. Ele roda numa máquina pequena em Ashburn (EUA), com um disco de 1 GB para o banco, os arquivos e os backups. Quando ninguém está usando, a máquina desliga sozinha e liga de novo no primeiro acesso (leva alguns segundos).
 
 **Configuração (uma vez só, dá para fazer pelo celular)**
 
@@ -153,4 +153,4 @@ O app pode ficar online no [Fly.io](https://fly.io) para outras pessoas testarem
 
 **Privacidade:** os dados de quem testa ficam no servidor que você controla. Avise as pessoas disso antes de elas importarem extratos reais.
 
-**Custo:** o plano gratuito do Fly.io inclui US$ 5 de uso por mês, o que deve cobrir uma máquina pequena com desligamento automático e um disco de 1 GB. Se o uso passar disso, o Fly cobra a diferença; acompanhe em *Billing* no painel.
+**Custo:** o plano gratuito do Fly.io inclui US$ 5 de uso por mês, o que deve cobrir uma máquina pequena com desligamento automático e um disco de 1 GB. Se o uso passar disso, o Fly muda a conta para o plano pago e cobra o mês inteiro, não só a diferença; acompanhe em *Billing* no painel.
