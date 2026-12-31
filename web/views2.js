@@ -93,11 +93,43 @@ ACT.invMov = (d = {}) => {
 
 /* ================= CONTAS A PAGAR ================= */
 function vSeries() {
-  return `<p class="note" style="margin-top:0">Cada ciclo gera uma única ocorrência, identificada pela série e pela data. Editar a série altera as ocorrências futuras; as já pagas mantêm o histórico.</p>
+  const G = SER_DUP.grupos.map((g, i) => ({ ...g, i })).filter(g => g.series.filter(x => SERIES.some(s => s.id === x.id)).length > 1);
+  const dup = G.length ? `<div class="callout warn" style="margin:0 0 12px"><b>${G.length === 1 ? 'Uma conta recorrente aparece' : G.length + ' contas recorrentes aparecem'} em mais de uma série.</b> Elas têm o mesmo estabelecimento, valor parecido e a mesma conta ou cartão. Ao juntar, os pagamentos já ligados passam para a série que fica.
+    <div class="list" style="margin-top:8px">${G.map(g => `<div class="row sp"><span>${g.series.map(x => `<b>${esc(x.nome)}</b> (${money(x.valor, x.m)})`).join(' · ')}</span><button class="btn sm pri" data-act="serMerge" data-i="${g.i}">Juntar</button></div>`).join('')}</div></div>` : '';
+  return `${dup}<p class="note" style="margin-top:0">Cada ciclo gera uma única ocorrência, identificada pela série e pela data. Editar a série altera as ocorrências futuras; as já pagas mantêm o histórico.</p>
   <div class="tbl"><table class="stack"><thead><tr><th>Série</th><th>Categoria</th><th class="n">Valor</th><th>Frequência</th><th>Conta</th><th>Vigência</th><th>Status</th><th></th></tr></thead><tbody>
   ${SERIES.map(s => `<tr><td><b>${esc(s.nome)}</b></td><td>${esc(catOf(s.cat).nome)}</td><td class="n">${money(s.valor, s.m)}</td><td>${s.freq}${s.freq === 'mensal' ? ', dia ' + s.dia : s.freq === 'anual' ? `, ${s.dia}/${pad(s.mesAnual)}` : ''}</td><td>${esc(accOf(s.conta).nome)}</td><td>${fd(s.inicio)} → ${s.fim ? fd(s.fim) : 'sem fim'}</td><td>${badge(s.st)}</td>
     <td><div class="row" style="flex-wrap:nowrap">${s.st !== 'encerrada' ? `<button class="btn sm" data-act="serEdit" data-id="${s.id}">Editar série</button><button class="btn sm" data-act="serPause" data-id="${s.id}">${s.st === 'pausada' ? 'Retomar' : 'Pausar'}</button><button class="btn sm danger" data-act="serEnd" data-id="${s.id}">Encerrar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
 }
+/* ---------- Recorrências duplicadas (issue #7): detectadas no servidor, juntadas no servidor ---------- */
+let SER_DUP = { key: null, grupos: [], busy: false };
+const serDupKey = () => JSON.stringify(SERIES.map(s => [s.id, s.nome, s.match, s.alias, s.valor, s.m, s.conta, s.cartao, s.freq, s.st, s.cat]));
+function serDupRefresh() {
+  const k = serDupKey(); if (k === SER_DUP.key || SER_DUP.busy) return;
+  SER_DUP.busy = true;
+  settle().then(() => apiJSON('/series/duplicates'))
+    .then(r => { const changed = JSON.stringify(r.grupos) !== JSON.stringify(SER_DUP.grupos); SER_DUP = { key: k, grupos: r.grupos, busy: false }; if (changed && route() === 'pagar') render(); })
+    .catch(() => { SER_DUP = { ...SER_DUP, key: k, busy: false }; });
+}
+ACT.serMerge = d => {
+  const g = SER_DUP.grupos[+d.i]; if (!g) return;
+  const S = g.series.filter(x => SERIES.some(s => s.id === x.id));
+  const onde = x => x.cartao ? 'cartão ' + (CARDS.find(c => c.id === x.cartao)?.nome || '') : accOf(x.conta).nome;
+  modal({ title: 'Juntar recorrências duplicadas', okLabel: 'Juntar', wide: true,
+    body: `<p style="margin-top:0">Escolha a série que fica. As outras são apagadas; os pagamentos ligados a elas e as alterações de ocorrências passam para a série que fica, e os lançamentos delas continuam sendo reconhecidos.</p>
+      <div class="list">${S.map(x => `<label class="row" style="gap:10px;align-items:flex-start"><input type="radio" name="manter" value="${esc(x.id)}" ${x.id === g.manter ? 'checked' : ''}><span><b>${esc(x.nome)}</b> · ${money(x.valor, x.m)} · ${x.freq}${x.freq === 'mensal' ? ', dia ' + x.dia : ''}<span class="sub" style="display:block">${esc(onde(x))} · desde ${fd(x.inicio)} · ${x.pagamentos} ${x.pagamentos === 1 ? 'pagamento ligado' : 'pagamentos ligados'} · ${badge(x.st)}</span></span></label>`).join('')}</div>`,
+    ok: (v, f, dl) => {
+      const manter = v.manter; if (!manter) return 'Escolha a série que fica.';
+      const juntar = S.map(x => x.id).filter(id => id !== manter);
+      busyRun(dl, async () => {
+        const r = await apiJSON('/series/merge', { method: 'POST', body: JSON.stringify({ manter, juntar }) });
+        SER_DUP.key = null; await reload();
+        log('Recorrências juntadas', `${r.nome}: ${juntar.length} ${juntar.length === 1 ? 'série duplicada juntada' : 'séries duplicadas juntadas'}`); commit();
+        return `Recorrências juntadas em "${r.nome}".${r.pagamentos ? ` ${r.pagamentos} ${r.pagamentos === 1 ? 'pagamento passou' : 'pagamentos passaram'} para ela.` : ''}`;
+      }, 'Juntando…');
+      return true;
+    } });
+};
 function calVenc(O) {
   const k = UI.pagar.cal, f = k + '-01', to = monthEnd(k), nd = +to.slice(8), off = (pd(f).getDay() + 6) % 7;
   const cls = { vencida: 'err', 'a vencer': 'warn', 'parcialmente paga': 'warn', paga: 'ok' };

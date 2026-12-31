@@ -477,6 +477,7 @@ function vInv() {
 
 /* ================= CONTAS A PAGAR ================= */
 function vPagar() {
+  setTimeout(serDupRefresh);
   const u = UI.pagar, O = obligations(), k = HOJE.slice(0, 7), lim = addD(HOJE, u.jan);
   const aberto = o => !['paga', 'cancelada'].includes(o.st);
   const aVencer = O.filter(o => aberto(o) && o.venc >= HOJE && o.venc <= lim), venc = O.filter(o => aberto(o) && o.venc < HOJE);
@@ -509,7 +510,7 @@ function vPagar() {
       <div class="row" style="flex-wrap:nowrap"><label>De<input type="date" name="de" data-chg="pagF" value="${u.de}"></label><label>Até<input type="date" name="ate" data-chg="pagF" value="${u.ate}"></label></div>
       <label>Ordenar por<select data-chg="pagF" name="sort"><option value="venc">Vencimento</option><option value="valor" ${u.sort === 'valor' ? 'selected' : ''}>Valor</option></select></label></section>
   </div>
-  <div class="gap tabc">${tabs('pagTab', u.tab, [['prox', 'Próximas', O.filter(o => aberto(o) && o.venc >= HOJE).length], ['venc', 'Vencidas', venc.length], ['pagas', 'Pagas', O.filter(o => o.st === 'paga').length], ['rec', 'Recorrentes', SERIES.length], ['cal', 'Calendário']])}</div>
+  <div class="gap tabc">${tabs('pagTab', u.tab, [['prox', 'Próximas', O.filter(o => aberto(o) && o.venc >= HOJE).length], ['venc', 'Vencidas', venc.length], ['pagas', 'Pagas', O.filter(o => o.st === 'paga').length], ['rec', SER_DUP.grupos.length ? 'Recorrentes ⚠' : 'Recorrentes', SERIES.length], ['cal', 'Calendário']])}</div>
   <section class="panel">${u.tab === 'rec' ? `<header><h2>Recorrências</h2></header>${vSeries()}` : u.tab === 'cal' ? calVenc(O) : `<header><div><h2>${{ prox: 'Próximas contas', venc: 'Contas vencidas', pagas: 'Contas pagas' }[u.tab]}</h2><span class="note">${{ prox: 'Vencem a partir de hoje', venc: 'Venceram e ainda têm valor em aberto', pagas: 'Pagamentos já registrados' }[u.tab]}</span></div></header>
   ${L.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Conta</th><th>Categoria</th><th>Vencimento</th><th class="n">Valor</th><th class="n">Pago</th><th>Conta prevista</th><th>Status</th><th></th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>` : empty('Nada por aqui', u.tab === 'venc' ? 'Nenhuma obrigação vencida.' : 'Ajuste os filtros.')}`}</section>`;
 }

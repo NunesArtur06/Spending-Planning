@@ -89,8 +89,9 @@ O site carrega todos os dados ao abrir, faz os cálculos no navegador e envia ao
 | `web/api.js` | Conversa com o backend: carrega e salva os dados. |
 | `web/demo.js` | Dados de exemplo (todos fictícios). |
 | `backend/app/main.py` | Inicia a API e serve o site. |
-| `backend/app/api/v1/` | Rotas da API: dados (`state.py`), arquivos (`files.py`), importação (`imports.py`), exportação (`exports.py`) e regras (`rules.py`). |
+| `backend/app/api/v1/` | Rotas da API: dados (`state.py`), arquivos (`files.py`), importação (`imports.py`), exportação (`exports.py`), regras (`rules.py`) e recorrências duplicadas (`series.py`). |
 | `backend/app/services/rules.py` | Regras de categoria: o teste de cada regra, a aplicação na importação e nos lançamentos existentes, e o desfazer. |
+| `backend/app/services/series_dedupe.py` | Recorrências duplicadas: quando duas séries são a mesma conta (estabelecimento, valor parecido, mesma conta ou cartão) e a junção que mantém os pagamentos. A importação usa as mesmas regras para não sugerir uma série que já existe. |
 | `backend/app/services/sheets.py` | Gera as planilhas (CSV e XLSX); `transactions_export.py` aplica os mesmos filtros da tela Transações. |
 | `backend/app/services/importer.py` | O coração da importação: classifica cada lançamento e sugere as configurações. |
 | `backend/app/services/parsers/` | Leitores de extrato: Nubank, Banco do Brasil e OFX têm leitor próprio; qualquer outro CSV passa pelo leitor automático (`auto_csv.py`). |
