@@ -1,0 +1,35 @@
+# Publica o app no Fly.io a cada push na main.
+# Só roda depois que o segredo FLY_API_TOKEN existir (ver README, seção "Publicar para testes").
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ vars.FLY_APP || 'spending-planning' }}
+    steps:
+      - name: Conferir configuração
+        id: check
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "Sem FLY_API_TOKEN: deploy pulado. Veja o README, seção 'Publicar para testes'."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.check.outputs.skip != 'true'
+      - name: Publicar
+        if: steps.check.outputs.skip != 'true'
+        # --ha=false: uma máquina só, porque o banco SQLite fica no disco dela
+        run: flyctl deploy --app "$FLY_APP" --remote-only --ha=false --strategy immediate

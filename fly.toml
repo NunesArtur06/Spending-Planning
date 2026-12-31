@@ -1,0 +1,33 @@
+# Configuração do deploy no Fly.io.
+# O nome do app vem da variável FLY_APP do GitHub (Settings > Secrets and variables > Actions > Variables);
+# o valor abaixo só é usado se ela não existir.
+app = "spending-planning"
+primary_region = "gru"  # São Paulo
+
+[env]
+  APP_BANNER = "Versão de testes · seus comentários ajudam a melhorar o app"
+  BACKUP_KEEP = "7"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Desliga a máquina quando ninguém está usando e liga de novo no primeiro acesso (alguns segundos).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+# Disco permanente: banco SQLite, arquivos enviados e backups diários.
+[mounts]
+  source = "dados"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

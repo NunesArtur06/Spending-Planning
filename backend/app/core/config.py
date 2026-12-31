@@ -25,6 +25,20 @@ class Settings(BaseSettings):
     web_dir: str = "../web"
     max_upload_mb: int = 10
 
+    # Login
+    # Códigos de convite separados por vírgula. Sem nenhum, só a primeira conta pode ser criada.
+    invite_codes: str = ""
+    # Cookie só por HTTPS: ligar em produção (o Fly.io serve tudo por HTTPS).
+    secure_cookies: bool = False
+    session_days: int = 30
+
+    # Faixa no topo do site, ex.: "Versão de testes". Vazio = sem faixa.
+    app_banner: str = ""
+
+    # Backup diário do banco SQLite (só funciona com SQLite). Vazio = desligado.
+    backup_dir: str = ""
+    backup_keep: int = 7
+
     @property
     def resolved_database_url(self) -> str:
         """Resolve relative SQLite paths reliably against backend directory."""
@@ -43,6 +57,14 @@ class Settings(BaseSettings):
     @property
     def resolved_web_dir(self) -> Path:
         return _resolve(self.web_dir)
+
+    @property
+    def invite_code_list(self) -> list[str]:
+        return [c.strip() for c in self.invite_codes.split(",") if c.strip()]
+
+    @property
+    def resolved_backup_dir(self) -> Path | None:
+        return _resolve(self.backup_dir) if self.backup_dir.strip() else None
 
 
 @lru_cache

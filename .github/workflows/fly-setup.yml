@@ -1,0 +1,43 @@
+# Configuração inicial do Fly.io: rode uma vez pela aba Actions (botão "Run workflow").
+# Cria o app e o disco em São Paulo, grava os códigos de convite e faz o primeiro deploy.
+# Rodar de novo é seguro: só atualiza os códigos de convite e publica outra vez.
+name: Configurar Fly.io
+
+on:
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      INVITE_CODES: ${{ secrets.INVITE_CODES }}
+      FLY_APP: ${{ vars.FLY_APP || 'spending-planning' }}
+    steps:
+      - name: Conferir segredos
+        run: |
+          [ -n "$FLY_API_TOKEN" ] || { echo "::error::Falta o segredo FLY_API_TOKEN."; exit 1; }
+          [ -n "$INVITE_CODES" ] || { echo "::error::Falta o segredo INVITE_CODES (códigos de convite separados por vírgula)."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Criar o app (se ainda não existir)
+        run: |
+          if flyctl status --app "$FLY_APP" >/dev/null 2>&1; then
+            echo "App $FLY_APP já existe."
+          else
+            flyctl apps create "$FLY_APP" --org personal
+          fi
+      - name: Criar o disco de dados (se ainda não existir)
+        run: |
+          n=$(flyctl volumes list --app "$FLY_APP" --json | jq '[.[] | select(.name == "dados")] | length')
+          if [ "$n" = "0" ]; then
+            flyctl volumes create dados --app "$FLY_APP" --region gru --size 1 --yes
+          else
+            echo "Disco 'dados' já existe."
+          fi
+      - name: Gravar códigos de convite
+        run: echo "INVITE_CODES=$INVITE_CODES" | flyctl secrets import --app "$FLY_APP" --stage
+      - name: Publicar
+        run: flyctl deploy --app "$FLY_APP" --remote-only --ha=false --strategy immediate
+      - name: Endereço
+        run: echo "### App publicado em https://$FLY_APP.fly.dev" >> "$GITHUB_STEP_SUMMARY"

@@ -3,6 +3,9 @@
    em relação ao último estado salvo são enviadas ao backend (POST /api/v1/changes). */
 const API = '/api/v1';
 const SYNC = { base: null, timer: null, busy: false, again: false, fails: 0, state: 'loading' };
+let ME = null; // conta logada (GET /auth/me)
+/* Sem sessão (nunca entrou, saiu em outro aparelho ou a sessão venceu): vai para a tela de entrada e volta para a mesma tela depois */
+function goLogin() { SYNC.base = null; location.replace('entrar.html' + (location.hash.length > 1 ? '?volta=' + encodeURIComponent(location.hash) : '')); }
 
 async function api(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
@@ -10,6 +13,7 @@ async function api(path, opts = {}) {
   let r;
   try { r = await fetch(API + path, { ...opts, headers }); }
   catch (e) { const err = new Error('Sem conexão com o servidor. Verifique se o backend está rodando.'); err.offline = true; throw err; }
+  if (r.status === 401 && !path.startsWith('/auth/')) { goLogin(); const err = new Error('Sua sessão terminou. Entre de novo.'); err.status = 401; throw err; }
   if (!r.ok) {
     let msg = `Erro ${r.status} no servidor.`;
     try { const j = await r.json(); if (j.detail) msg = typeof j.detail === 'string' ? j.detail : j.detail.map(d => d.msg).join('; '); } catch (e) { }
@@ -191,8 +195,14 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnExit(); });
   addEventListener('beforeunload', e => { if (SYNC.state === 'off' && pending()) { e.preventDefault(); e.returnValue = ''; } });
   setStatus('loading');
-  try { await loadState(); }
+  try {
+    try { ME = await apiJSON('/auth/me'); }
+    catch (e) { if (e.status === 401) { goLogin(); return; } throw e; }
+    contaInit();
+    await loadState();
+  }
   catch (e) {
+    if (e.status === 401) return;
     setStatus('off', e.message);
     $('#main').innerHTML = `<div class="errbox" style="max-width:640px"><b>Não foi possível carregar seus dados.</b><p>${esc(e.message)}</p><p class="note">Inicie o backend (pasta <code>backend</code>) e abra o site pelo endereço dele, normalmente <code>http://localhost:8000</code>. Veja o README para os comandos.</p><button class="btn" onclick="location.reload()">Tentar novamente</button></div>`;
     return;

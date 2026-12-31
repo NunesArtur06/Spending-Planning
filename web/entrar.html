@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8733FF">
+<title>Entrar · Gestão financeira pessoal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--vio:#8733FF;--lime:#AAFF33;--bg:#F6F5FA;--card:#FFFFFF;--tx:#16131F;--mut:#6B6680;--ln:#E4E1EE;--err:#C62D4A;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0F0D15;--card:#1A1723;--tx:#F2F0F7;--mut:#A29DB4;--ln:#2C2838;--err:#FF6B85;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--tx);font:15px/1.5 Urbanist,system-ui,sans-serif;padding:24px 16px}
+.box{width:100%;max-width:400px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;margin-bottom:20px}
+.brand i{width:34px;height:34px;border-radius:10px;background:var(--vio);display:grid;place-items:center}
+.brand i::after{content:"";width:12px;height:12px;border-radius:3px;background:var(--lime)}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:24px}
+.banner{background:var(--vio);color:#fff;border-radius:10px;padding:8px 12px;font-weight:600;font-size:13px;margin-bottom:14px;text-align:center}
+.tabs{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:4px;margin-bottom:18px}
+.tabs button{flex:1;border:0;border-radius:8px;padding:9px;background:none;color:var(--mut);font:inherit;font-weight:700;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px}
+input{width:100%;padding:11px 12px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);font:inherit}
+input:focus{outline:2px solid var(--vio);outline-offset:1px;border-color:transparent}
+.hint{color:var(--mut);font-size:12.5px;margin:4px 0 0}
+button.pri{width:100%;margin-top:18px;padding:12px;border:0;border-radius:10px;background:var(--vio);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+button.pri:disabled{opacity:.6;cursor:wait}
+.err{color:var(--err);font-weight:600;font-size:13.5px;margin:12px 0 0}
+.ok{color:var(--vio);font-weight:600;font-size:13.5px;margin:0 0 12px}
+.note{color:var(--mut);font-size:13px;margin:16px 0 0;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="box">
+  <div class="brand"><i aria-hidden="true"></i>Finanças</div>
+  <div class="card">
+    <div id="banner" class="banner" hidden></div>
+    <p id="msg" class="ok" hidden></p>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tEntrar" aria-selected="true">Entrar</button>
+      <button type="button" role="tab" id="tCriar" aria-selected="false">Criar conta</button>
+    </div>
+
+    <form id="fEntrar" novalidate>
+      <label for="le">E-mail</label><input id="le" name="email" type="email" autocomplete="email" required>
+      <label for="ls">Senha</label><input id="ls" name="senha" type="password" autocomplete="current-password" required>
+      <p class="err" role="alert" hidden></p>
+      <button class="pri" type="submit">Entrar</button>
+    </form>
+
+    <form id="fCriar" novalidate hidden>
+      <p id="primeira" class="hint" hidden>Esta é a primeira conta do app: ela fica com os dados que já estão registrados e recebe os feedbacks dos outros usuários.</p>
+      <p id="fechado" class="err" hidden>O cadastro está fechado. Peça um código de convite a quem administra o app.</p>
+      <label for="cn">Nome</label><input id="cn" name="nome" autocomplete="name" maxlength="80" required>
+      <label for="ce">E-mail</label><input id="ce" name="email" type="email" autocomplete="email" required>
+      <label for="cs">Senha</label><input id="cs" name="senha" type="password" autocomplete="new-password" minlength="8" required>
+      <p class="hint">Pelo menos 8 caracteres.</p>
+      <div id="convBox"><label for="cc">Código de convite</label><input id="cc" name="convite" autocomplete="off" required></div>
+      <p class="err" role="alert" hidden></p>
+      <button class="pri" type="submit">Criar conta</button>
+    </form>
+  </div>
+  <p class="note">O app só organiza e mostra as suas finanças. Ele não faz pagamentos nem acessa o seu banco.</p>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+const volta = (params.get('volta') || '').startsWith('#') ? params.get('volta') : '';
+
+function tab(nome) {
+  const entrar = nome === 'entrar';
+  $('#tEntrar').setAttribute('aria-selected', entrar); $('#tCriar').setAttribute('aria-selected', !entrar);
+  $('#fEntrar').hidden = !entrar; $('#fCriar').hidden = entrar;
+  (entrar ? $('#le') : $('#cn')).focus();
+}
+$('#tEntrar').onclick = () => tab('entrar');
+$('#tCriar').onclick = () => tab('criar');
+
+async function post(path, body) {
+  let r;
+  try { r = await fetch('/api/v1/auth/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error('Sem conexão com o servidor. Tente de novo em instantes.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Confira os campos e tente de novo.');
+  return j;
+}
+function enviar(form, path, campos) {
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const err = form.querySelector('.err[role=alert]'), btn = form.querySelector('button.pri'), txt = btn.textContent;
+    const v = Object.fromEntries(new FormData(form));
+    const falta = campos.find(c => !(v[c] || '').trim());
+    if (falta) { err.textContent = 'Preencha todos os campos.'; err.hidden = false; form.querySelector(`[name=${falta}]`).focus(); return; }
+    err.hidden = true; btn.disabled = true; btn.textContent = 'Aguarde…';
+    try { await post(path, v); location.replace('index.html' + volta); }
+    catch (x) { err.textContent = x.message; err.hidden = false; btn.disabled = false; btn.textContent = txt; }
+  });
+}
+
+(async () => {
+  // Já está logado? Vai direto para o app.
+  try { const r = await fetch('/api/v1/auth/me'); if (r.ok) { location.replace('index.html' + volta); return; } } catch (e) { }
+  if (params.get('apagada')) { $('#msg').textContent = 'Sua conta e seus dados foram apagados.'; $('#msg').hidden = false; }
+  let cfg = { cadastro_aberto: true, precisa_convite: true, primeira_conta: false, banner: '' };
+  try { cfg = await (await fetch('/api/v1/auth/config')).json(); } catch (e) { }
+  if (cfg.banner) { $('#banner').textContent = cfg.banner; $('#banner').hidden = false; }
+  $('#primeira').hidden = !cfg.primeira_conta;
+  $('#fechado').hidden = cfg.cadastro_aberto;
+  $('#convBox').hidden = !cfg.precisa_convite;
+  enviar($('#fEntrar'), 'login', ['email', 'senha']);
+  enviar($('#fCriar'), 'register', ['nome', 'email', 'senha', ...(cfg.precisa_convite ? ['convite'] : [])]);
+  if (cfg.primeira_conta || params.get('convite')) { tab('criar'); if (params.get('convite')) $('#cc').value = params.get('convite'); }
+  else $('#le').focus();
+})();
+</script>
+</body>
+</html>

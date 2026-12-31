@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.db.migrations import run_migrations
 from app.db.seed import ensure_user_seeded
 from app.db.session import get_session_factory
+from app.services.backup import start_daily_backup
 from app.services.parsers import StatementParseError
 from app.services.store import StoreError
 
@@ -24,13 +25,24 @@ def create_app() -> FastAPI:
         run_migrations()
         with get_session_factory()() as db:
             ensure_user_seeded(db)
+        stop_backup = start_daily_backup(settings)
         yield
+        if stop_backup is not None:
+            stop_backup.set()
 
     application = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
 
     @application.middleware("http")
     async def no_stale_cache(request: Request, call_next):
+        # Bloqueia envios vindos de outros sites (o cookie de sessão já é SameSite=Lax; isto é uma segunda trava)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith("/api/"):
+            origin = request.headers.get("origin")
+            if origin and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+                return JSONResponse(status_code=403, content={"detail": "Origem não permitida."})
         response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
         # Dados nunca vão para cache; o site é revalidado a cada carga para pegar a versão nova.
         is_api = request.url.path.startswith("/api/")
         response.headers.setdefault("Cache-Control", "no-store" if is_api else "no-cache")
